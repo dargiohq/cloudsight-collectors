@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "build:aws-runtime": "node scripts/build-aws-runtime.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-api-gateway": "^3.1146.0",
@@ -16,5 +17,8 @@
     "@aws-sdk/client-s3": "^3.1146.0",
     "@aws-sdk/client-sns": "^3.1146.0",
     "@aws-sdk/client-sqs": "^3.1146.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.21.5"
   }
 }

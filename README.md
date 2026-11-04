@@ -122,3 +122,9 @@ Required env vars for the Render demos:
 Optional fallback env var:
 
 - `CLOUDSIGHT_API_KEY`
+
+### Embedded AWS installation runtime
+
+Customer CloudFormation downloads include a bundled Node.js 22 runtime, so they do not need a source checkout or SAM packaging. AWS SDK v3 clients are provided by the Lambda runtime. After changing the AWS handler or shared collector code, run `npm ci` and `npm run build:aws-runtime` with the backend repository checked out beside this repository. Commit the generated backend `src/main/resources/collectors/aws-handler.cjs` with the corresponding source change. The optional output path is `npm run build:aws-runtime -- /absolute/path/aws-handler.cjs`.
+
+One target can poll supported metrics in its configured region group. The EventBridge S3 rule receives object events in the stack's deployment region. Use separate regional targets where regional event capture is needed. Global CloudFront metrics run once per target.

@@ -3,17 +3,30 @@ import { mapAwsPayloadToBatch } from "./mappers.js";
 import { enrichAwsMetricSummary } from "./cloudwatch.js";
 import { collectorRegionsFromEnvironment, discoverAwsInventory, shouldRunMetricModule } from "./discovery.js";
 
-export async function handler(event) {
+export function createAwsHandler({
+  regions = collectorRegionsFromEnvironment,
+  discover = discoverAwsInventory,
+  enrich = enrichAwsMetricSummary,
+  post = postCollectorBatch,
+} = {}) {
+ return async function handler(event) {
+  const configuredRegions = regions();
+  if (event.metricType && !event.regionCode && configuredRegions.length > 1 && event.metricType !== "cloudfront-summary") {
+    const responses = [];
+    for (const regionCode of configuredRegions) responses.push(await handler({ ...event, regionCode }));
+    return { statusCode: 200, body: JSON.stringify({ regions: configuredRegions, results: responses.map((response) => JSON.parse(response.body)) }) };
+  }
+
   const context = {
     collectorName: process.env.COLLECTOR_NAME || "aws-collector",
     environment: process.env.COLLECTOR_ENVIRONMENT || "Production",
-    regionCode: event.regionCode || process.env.AWS_REGION || event.region || String(process.env.COLLECTOR_REGIONS || "").split(",")[0],
+    regionCode: event.metricType === "cloudfront-summary" ? "global" : event.regionCode || event.region || configuredRegions[0] || process.env.AWS_REGION,
     accountId: process.env.AWS_ACCOUNT_ID || event.account || process.env.CLOUD_ACCOUNT_LABEL,
     mode: "AUTOMATIC"
   };
   const inventory = event.discoveryInventory || (!event.metricType || process.env.CLOUDSIGHT_AWS_DISCOVERY === "false"
     ? null
-    : await discoverAwsInventory({ regions: collectorRegionsFromEnvironment() }));
+    : await discover({ regions: event.metricType === "cloudfront-summary" ? configuredRegions : [context.regionCode] }));
   if (event.metricType && !shouldRunMetricModule(event.metricType, inventory)) {
     return {
       statusCode: 200,
@@ -25,11 +38,11 @@ export async function handler(event) {
       })
     };
   }
-  const enrichedEvent = await enrichAwsMetricSummary({ ...event, discoveryInventory: inventory }, context);
+  const enrichedEvent = await enrich({ ...event, discoveryInventory: inventory }, context);
   const batch = mapAwsPayloadToBatch(enrichedEvent, {
     ...context
   });
-  const payload = await postCollectorBatch({
+  const payload = await post({
     collectorName: batch.collectorName,
     batch,
     dryRun: process.env.DRY_RUN === "true"
@@ -39,3 +52,6 @@ export async function handler(event) {
     body: JSON.stringify(payload)
   };
 }
+
+}
+export const handler = createAwsHandler();
