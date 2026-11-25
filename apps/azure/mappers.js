@@ -12,7 +12,7 @@ function blobEvent(payload, context) {
     timestamp: eventTime,
     sourceType: "EVENT_GRID",
     sourceReference,
-    regionCode: payload.data?.api || context.regionCode,
+    regionCode: payload.location || payload.data?.location || context.regionCode,
     deploymentEnvironment: context.environment,
     tags: {
       subscription: context.subscriptionId || "",

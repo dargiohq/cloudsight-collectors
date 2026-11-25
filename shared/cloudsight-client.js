@@ -67,10 +67,8 @@ function publicFallbackBaseUrl(baseUrl) {
   if (configured) {
     return configured;
   }
-  if (/^https:\/\/dargio-cloudsight-backend\.onrender\.com\/?$/i.test(String(baseUrl || ""))) {
-    return String(baseUrl || "");
-  }
-  return "https://dargio-cloudsight-backend.onrender.com";
+  // Never send signed collector credentials to an implicit legacy host.
+  return String(baseUrl || "");
 }
 
 function derivedInternalBaseUrls(baseUrl) {

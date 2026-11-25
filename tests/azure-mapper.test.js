@@ -27,3 +27,9 @@ test("maps Azure VM summaries into a CloudSight batch", () => {
   assert.equal(batch.events[0].inputEndpoint, "vm-core-hour");
   assert.equal(batch.events[0].outputEndpoint, "vm-memory-gb-hour");
 });
+
+test("Event Grid API operation names are not mistaken for deployment regions", () => {
+  const batch = mapAzurePayloadToBatch({ eventType: "Microsoft.Storage.BlobCreated", data: { api: "PutBlob", url: "https://example.invalid/container/file" } }, { environment: "Staging", regionCode: "eastus" });
+  assert.equal(batch.events[0].regionCode, "eastus");
+  assert.equal(batch.events[0].deploymentEnvironment, "Staging");
+});
