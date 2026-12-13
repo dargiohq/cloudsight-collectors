@@ -1,4 +1,4 @@
-import crypto from "node:crypto";
+import { CloudWatchClient, GetMetricDataCommand } from "@aws-sdk/client-cloudwatch";
 
 const METRIC_QUERIES = {
   "lambda-summary": [
@@ -24,83 +24,33 @@ const METRIC_QUERIES = {
   ]
 };
 
-function hmac(key, value, encoding) {
-  return crypto.createHmac("sha256", key).update(value, "utf8").digest(encoding);
-}
-
-function hash(value) {
-  return crypto.createHash("sha256").update(value, "utf8").digest("hex");
-}
-
-function amzDate(date = new Date()) {
-  return date.toISOString().replace(/[:-]|\.\d{3}/g, "");
-}
-
-function dateStamp(amz) {
-  return amz.slice(0, 8);
-}
-
-async function lambdaCredentials() {
-  if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
-    return {
-      accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-      secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-      sessionToken: process.env.AWS_SESSION_TOKEN
-    };
+async function fetchCloudWatchMetrics(region, input, clientFactory) {
+  const client = clientFactory(region);
+  try {
+    const results = new Map();
+    const tokens = new Set();
+    let nextToken;
+    do {
+      const page = await client.send(new GetMetricDataCommand({ ...input, ...(nextToken ? { NextToken: nextToken } : {}) }));
+      for (const series of page.MetricDataResults || []) {
+        if (series.StatusCode === "InternalError" || series.StatusCode === "Forbidden") {
+          throw new Error(`CloudWatch metric ${series.Id} failed: ${series.StatusCode}`);
+        }
+        const previous = results.get(series.Id);
+        results.set(series.Id, previous ? {
+          ...series,
+          Values: [...(previous.Values || []), ...(series.Values || [])],
+          Timestamps: [...(previous.Timestamps || []), ...(series.Timestamps || [])]
+        } : series);
+      }
+      nextToken = page.NextToken;
+      if (nextToken && tokens.has(nextToken)) throw new Error("CloudWatch returned a repeated pagination token");
+      if (nextToken) tokens.add(nextToken);
+    } while (nextToken);
+    return { MetricDataResults: [...results.values()] };
+  } finally {
+    client.destroy?.();
   }
-  const relativeUri = process.env.AWS_CONTAINER_CREDENTIALS_RELATIVE_URI;
-  if (!relativeUri) {
-    throw new Error("AWS credentials are not available to the collector runtime");
-  }
-  const response = await fetch(`http://169.254.170.2${relativeUri}`);
-  if (!response.ok) {
-    throw new Error(`Could not load AWS runtime credentials: ${response.status}`);
-  }
-  const payload = await response.json();
-  return {
-    accessKeyId: payload.AccessKeyId,
-    secretAccessKey: payload.SecretAccessKey,
-    sessionToken: payload.Token
-  };
-}
-
-async function signedCloudWatchPost(region, body) {
-  const service = "monitoring";
-  const host = `monitoring.${region}.amazonaws.com`;
-  const endpoint = `https://${host}/`;
-  const now = amzDate();
-  const scopeDate = dateStamp(now);
-  const credentials = await lambdaCredentials();
-  const payload = JSON.stringify(body);
-  const headers = {
-    "content-type": "application/x-amz-json-1.1",
-    host,
-    "x-amz-date": now,
-    "x-amz-target": "GraniteServiceVersion20100801.GetMetricData",
-    ...(credentials.sessionToken ? { "x-amz-security-token": credentials.sessionToken } : {})
-  };
-  const signedHeaderNames = Object.keys(headers).sort();
-  const canonicalHeaders = signedHeaderNames.map((name) => `${name}:${String(headers[name]).trim()}\n`).join("");
-  const signedHeaders = signedHeaderNames.join(";");
-  const canonicalRequest = ["POST", "/", "", canonicalHeaders, signedHeaders, hash(payload)].join("\n");
-  const credentialScope = `${scopeDate}/${region}/${service}/aws4_request`;
-  const stringToSign = ["AWS4-HMAC-SHA256", now, credentialScope, hash(canonicalRequest)].join("\n");
-  const kDate = hmac(`AWS4${credentials.secretAccessKey}`, scopeDate);
-  const kRegion = hmac(kDate, region);
-  const kService = hmac(kRegion, service);
-  const kSigning = hmac(kService, "aws4_request");
-  const signature = hmac(kSigning, stringToSign, "hex");
-  const authorization = `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { ...headers, authorization },
-    body: payload
-  });
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(`CloudWatch GetMetricData failed: ${response.status} ${text}`);
-  }
-  return JSON.parse(text);
 }
 
 function latestValue(payload, id) {
@@ -137,7 +87,7 @@ function averageLambdaMemoryGb(inventory) {
   return Math.max(memoryMb || 128, 128) / 1024;
 }
 
-export async function enrichAwsMetricSummary(event, context = {}) {
+export async function enrichAwsMetricSummary(event, context = {}, { clientFactory = (region) => new CloudWatchClient({ region, maxAttempts: 2 }) } = {}) {
   const metricType = event?.metricType;
   const queries = METRIC_QUERIES[metricType];
   if (!queries) {
@@ -167,9 +117,9 @@ export async function enrichAwsMetricSummary(event, context = {}) {
   const region = event.regionCode || context.regionCode || process.env.AWS_REGION || "us-east-1";
   const end = new Date();
   const start = new Date(end.getTime() - 5 * 60 * 1000);
-  const payload = await signedCloudWatchPost(region === "global" ? "us-east-1" : region, {
-    StartTime: start.toISOString(),
-    EndTime: end.toISOString(),
+  const payload = await fetchCloudWatchMetrics(region === "global" ? "us-east-1" : region, {
+    StartTime: start,
+    EndTime: end,
     ScanBy: "TimestampDescending",
     MetricDataQueries: queries.map((query) => ({
       Id: query.id,
@@ -177,7 +127,7 @@ export async function enrichAwsMetricSummary(event, context = {}) {
       ReturnData: true,
       Period: 300
     }))
-  });
+  }, clientFactory);
 
   if (metricType === "lambda-summary") {
     const invocations = latestValue(payload, "invocations");
