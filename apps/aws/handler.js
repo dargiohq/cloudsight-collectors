@@ -27,6 +27,13 @@ export function createAwsHandler({
   const inventory = event.discoveryInventory || (!event.metricType || process.env.CLOUDSIGHT_AWS_DISCOVERY === "false"
     ? null
     : await discover({ regions: event.metricType === "cloudfront-summary" ? configuredRegions : [context.regionCode] }));
+  if (event.metricType === "ecs-discovery") {
+    // Cluster inventory is not a measure of billable Fargate CPU or memory.
+    const unavailable = !inventory || inventory.errors?.some(item => item.service === "ecs");
+    const summary = {status: unavailable ? "UNAVAILABLE" : "DISCOVERED", ecsClusters: unavailable ? null : inventory.services?.ecs ?? 0};
+    console.info("ECS discovery", summary);
+    return {statusCode: 200, body: JSON.stringify(summary)};
+  }
   if (event.metricType && !shouldRunMetricModule(event.metricType, inventory)) {
     return {
       statusCode: 200,

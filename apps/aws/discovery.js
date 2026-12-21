@@ -1,3 +1,4 @@
+import { ECSClient, ListClustersCommand } from "@aws-sdk/client-ecs";
 import { LambdaClient, ListFunctionsCommand } from "@aws-sdk/client-lambda";
 import { DynamoDBClient, ListTablesCommand } from "@aws-sdk/client-dynamodb";
 import { EC2Client, DescribeInstancesCommand, DescribeVolumesCommand } from "@aws-sdk/client-ec2";
@@ -8,12 +9,13 @@ import { APIGatewayClient, GetRestApisCommand } from "@aws-sdk/client-api-gatewa
 import { S3Client, ListBucketsCommand } from "@aws-sdk/client-s3";
 import { CloudFrontClient, ListDistributionsCommand } from "@aws-sdk/client-cloudfront";
 
-const SUPPORTED_DISCOVERY_SERVICES = ["s3", "lambda", "ec2", "ebs", "dynamodb", "rds", "aurora", "sqs", "sns", "apigateway", "cloudfront"];
+const SUPPORTED_DISCOVERY_SERVICES = ["s3", "lambda", "ecs", "ec2", "ebs", "dynamodb", "rds", "aurora", "sqs", "sns", "apigateway", "cloudfront"];
 const DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1000;
 let cachedInventory;
 let cachedInventoryKey = "";
 let cachedInventoryAt = 0;
 const operations = {
+  ecs: [ECSClient, ListClustersCommand, "nextToken", "nextToken"],
   lambda: [LambdaClient, ListFunctionsCommand, "Marker", "NextMarker"],
   ec2: [EC2Client, DescribeInstancesCommand, "NextToken", "NextToken"],
   ebs: [EC2Client, DescribeVolumesCommand, "NextToken", "NextToken"],
@@ -81,6 +83,9 @@ function resourcesFromPayload(service, payload, region) {
         engine: item.Engine || "rds"
       };
     });
+  }
+  if (service === "ecs") {
+    return (payload.clusterArns || []).map(resourceId => ({ service, serviceFamily: "ECS", resourceId, region }));
   }
   if (service === "sqs") {
     return (payload.QueueUrls || []).map((url) => ({ service: "sqs", serviceFamily: "SQS", resourceId: url, region }));
