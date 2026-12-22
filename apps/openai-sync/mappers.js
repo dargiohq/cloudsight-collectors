@@ -2,19 +2,12 @@ import { buildCollectorBatch, buildCollectorEvent } from "../../shared/contract.
 
 function normalizeModel(model = "") {
   const value = String(model).trim().toLowerCase();
-  if (value.includes("gpt-4.1")) {
-    return ["gpt-4.1-input", "gpt-4.1-output"];
+  const base = value.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+  const endpoint = base === "text-embedding-3-small" ? "embeddings" : base;
+  if (!["gpt-4", "gpt-4o-mini", "gpt-4.1", "o3", "embeddings"].includes(endpoint)) {
+    throw new Error("Unsupported or missing OpenAI model. Group by model and configure its price before importing.");
   }
-  if (value.startsWith("o3")) {
-    return ["o3-input", "o3-output"];
-  }
-  if (value.includes("embedding")) {
-    return ["embeddings-input", "embeddings-output"];
-  }
-  if (value.includes("gpt-4o-mini")) {
-    return ["gpt-4o-mini-input", "gpt-4o-mini-output"];
-  }
-  return ["gpt-4-input", "gpt-4-output"];
+  return [endpoint + "-input", endpoint + "-output"];
 }
 
 function recordToEvent(record, context) {

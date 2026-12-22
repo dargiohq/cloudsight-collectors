@@ -8,7 +8,16 @@ async function fetchUsagePayload() {
   }
 
   const sourceUrl = process.env.OPENAI_USAGE_URL || "https://api.openai.com/v1/organization/usage/completions";
-  const response = await fetch(sourceUrl, {
+  const url = new URL(sourceUrl);
+  if (url.origin === "https://api.openai.com") {
+    if (!url.searchParams.has("start_time")) {
+      const end = Math.floor(Date.now()/86400000)*86400;
+      url.searchParams.set("start_time", String(end - 86400));
+      url.searchParams.set("end_time", String(end));
+    }
+    if (!url.searchParams.getAll("group_by").includes("model")) url.searchParams.append("group_by","model");
+  }
+  const response = await fetch(url, {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json"
