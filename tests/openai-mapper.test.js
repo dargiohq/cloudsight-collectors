@@ -29,3 +29,23 @@ test("dated model IDs map exactly and other models never fall back to GPT-4", ()
   for (const model of [null,"","unknown model","../gpt","embeddings"])
     assert.throws(()=>map(model),/Unsupported/);
 });
+
+const eventsFor = record => mapOpenAiUsagePayloadToBatch({records:[record]}).events;
+test("batch long context includes hits and writes once",()=>{
+  const r={model:"gpt-6.3-astra",batch:true,input_tokens:272001,output_tokens:5,
+    input_cached_tokens:100,input_cache_write_30m_tokens:10,input_cache_write_12h_tokens:20};
+  const events=eventsFor(r);
+  assert.deepEqual(events.map(e=>e.inputUnits),[271871,100,10,20]);
+  assert.equal(events[0].outputEndpoint,"gpt-6.3-astra-batch-long-output");
+  assert.equal(events[1].inputEndpoint,"gpt-6.3-astra-batch-long-cached-input");
+  assert.equal(eventsFor({...r,input_tokens:272000})[0].inputEndpoint,"gpt-6.3-astra-batch-input");
+  assert.equal(eventsFor({...r,num_model_requests:10})[0].inputEndpoint,"gpt-6.3-astra-batch-input");
+  assert.throws(()=>eventsFor({...r,input_tokens:5}),/Invalid/);
+});
+test("text, cached image and audio parts conserve tokens",()=>{
+  const events=eventsFor({model:"gpt-realtime",input_tokens:100,output_tokens:20,
+    input_cached_tokens:20,input_cached_image_tokens:5,input_audio_tokens:30,output_audio_tokens:16});
+  assert.deepEqual(events.map(e=>[e.inputUnits,e.outputUnits]),[[50,4],[15,0],[5,0],[30,16]]);
+  assert.equal(events[2].inputEndpoint,"gpt-realtime-image-cached-input");
+  assert.equal(events[3].outputEndpoint,"gpt-realtime-audio-output");
+});

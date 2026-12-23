@@ -16,6 +16,7 @@ async function fetchUsagePayload() {
       url.searchParams.set("end_time", String(end));
     }
     if (!url.searchParams.getAll("group_by").includes("model")) url.searchParams.append("group_by","model");
+    if (url.pathname.endsWith("/completions") && !url.searchParams.getAll("group_by").includes("batch")) url.searchParams.append("group_by","batch");
   }
   const response = await fetch(url, {
     headers: {
