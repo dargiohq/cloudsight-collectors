@@ -4,7 +4,7 @@ function normalizeModel(model = "") {
   const value = String(model).trim().toLowerCase();
   const base = value.replace(/-\d{4}-\d{2}-\d{2}$/, "");
   const endpoint = base === "text-embedding-3-small" ? "embeddings" : base;
-  if (!["gpt-4", "gpt-4o-mini", "gpt-4.1", "o3", "embeddings"].includes(endpoint)) {
+  if (typeof model !== "string" || !/^[a-z0-9][a-z0-9.-]{0,99}$/.test(base) || base === "embeddings") {
     throw new Error("Unsupported or missing OpenAI model. Group by model and configure its price before importing.");
   }
   return [endpoint + "-input", endpoint + "-output"];

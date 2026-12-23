@@ -24,6 +24,8 @@ test("dated model IDs map exactly and other models never fall back to GPT-4", ()
   const map = model => mapOpenAiUsagePayloadToBatch({records:[{model,input_tokens:4}]}).events[0];
   assert.equal(map("gpt-4o-mini-2024-07-18").inputEndpoint,"gpt-4o-mini-input");
   assert.equal(map("text-embedding-3-small").inputEndpoint,"embeddings-input");
-  for (const model of ["gpt-4.1-mini","o3-mini","gpt-4o","text-embedding-3-large",null])
+  for (const model of ["gpt-4.1-mini","o3-mini","gpt-4o","text-embedding-3-large","future-mini"])
+    assert.equal(map(model).inputEndpoint,model+"-input");
+  for (const model of [null,"","unknown model","../gpt","embeddings"])
     assert.throws(()=>map(model),/Unsupported/);
 });
