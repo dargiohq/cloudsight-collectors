@@ -79,7 +79,10 @@ function recordToEvents(record, context, aggregate) {
 
 export function mapOpenAiUsagePayloadToBatch(payload, context = {}) {
   const records = payload.records
-    || payload.data?.flatMap((bucket) => bucket.results || [])
+    || payload.data?.flatMap(bucket => (bucket.results || []).map(record => ({
+      ...record,
+      timestamp: Number.isSafeInteger(bucket.start_time) ? new Date(bucket.start_time * 1000).toISOString() : record.timestamp
+    })))
     || [];
   if (!records.length) {
     throw new Error("OpenAI payload did not include usage records");

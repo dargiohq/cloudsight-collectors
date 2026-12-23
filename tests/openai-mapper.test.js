@@ -56,3 +56,10 @@ test("image request details include cached units and image output",()=>{
   assert.equal(events[2].outputEndpoint,"gpt-image-2-batch-image-output");
   assert.equal(events[2].outputUnits,400);
 });
+test("organization API records use the original UTC bucket date",()=>{
+ const batch=mapOpenAiUsagePayloadToBatch({batchReference:"openai-day-1767225600",data:[
+   {start_time:1767225600,results:[{model:"gpt-4.1",input_tokens:100,input_cached_tokens:10,output_tokens:5}]}]});
+ assert.equal(batch.batchReference,"openai-day-1767225600");
+ assert.equal(batch.events.length,2);
+ for(const e of batch.events) assert.equal(e.timestamp,"2026-01-01T00:00:00.000Z");
+});

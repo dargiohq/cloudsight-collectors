@@ -18,6 +18,9 @@ async function fetchUsagePayload() {
     if (!url.searchParams.getAll("group_by").includes("model")) url.searchParams.append("group_by","model");
     if (url.pathname.endsWith("/completions") && !url.searchParams.getAll("group_by").includes("batch")) url.searchParams.append("group_by","batch");
   }
+  const all=[];
+  const pages=new Set();
+  for (;;) {
   const response = await fetch(url, {
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -30,7 +33,18 @@ async function fetchUsagePayload() {
   if (!response.ok) {
     throw new Error(`OpenAI usage fetch failed: ${response.status} ${JSON.stringify(payload)}`);
   }
-  return payload;
+  if (url.origin !== "https://api.openai.com" || !url.pathname.endsWith("/completions")) return payload;
+  if (!Array.isArray(payload.data)) throw Error("Invalid OpenAI usage response");
+  all.push(...payload.data);
+  if (!payload.has_more) break;
+  if (!payload.next_page || pages.has(payload.next_page) || pages.size>=365) throw Error("Incomplete OpenAI usage response");
+  pages.add(payload.next_page);
+  url.searchParams.set("page",payload.next_page);
+  }
+  const start=Number(url.searchParams.get("start_time")), end=Number(url.searchParams.get("end_time"));
+  const daily=start>0 && start%86400===0 && end===start+86400 && end<=Date.now()/1000 &&
+    all.length>0 && all.every(b=>b.start_time===start && b.end_time===end);
+  return {data:all,batchReference:daily ? "openai-day-"+start : undefined};
 }
 
 export async function runOpenAiSync({ dryRun = process.env.DRY_RUN === "true" } = {}) {
