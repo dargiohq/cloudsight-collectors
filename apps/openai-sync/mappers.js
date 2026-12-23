@@ -19,11 +19,22 @@ function recordToEvents(record, context, aggregate) {
   };
   const input=count(record.inputTokens ?? record.input_tokens);
   const output=count(record.outputTokens ?? record.output_tokens);
-  const audio=count(record.input_audio_tokens), image=count(record.input_image_tokens);
-  const audioOut=count(record.output_audio_tokens), imageOut=count(record.output_image_tokens);
-  const audioHit=count(record.input_cached_audio_tokens), imageHit=count(record.input_cached_image_tokens);
-  const cached=count(record.input_cached_tokens ?? record.input_tokens_details?.cached_tokens ??
+  // Organization usage separates uncached tokens. Per-request details include hits.
+  const detail=record.input_token_details ?? record.input_tokens_details ?? {};
+  const outDetail=record.output_token_details ?? record.output_tokens_details ?? {};
+  const hits=detail.cached_tokens_details ?? detail.cached_token_details ?? {};
+  const audioHit=count(record.input_cached_audio_tokens ?? hits.audio_tokens);
+  const imageHit=count(record.input_cached_image_tokens ?? hits.image_tokens);
+  const audio=count(record.input_audio_tokens ?? (detail.audio_tokens==null?0:count(detail.audio_tokens)-audioHit));
+  const image=count(record.input_image_tokens ?? (detail.image_tokens==null?0:count(detail.image_tokens)-imageHit));
+  const audioOut=count(record.output_audio_tokens ?? outDetail.audio_tokens);
+  const imageOut=count(record.output_image_tokens ?? outDetail.image_tokens ??
+    (model.startsWith("gpt-image-")?output:0));
+  const cached=count(record.input_cached_tokens ?? detail.cached_tokens ??
     (count(record.input_cached_text_tokens)+audioHit+imageHit));
+  if (cached && (detail.image_tokens || detail.audio_tokens) &&
+      !detail.cached_tokens_details && !detail.cached_token_details && /^gpt-(image|audio|realtime)/.test(model))
+    throw Error("Cached tokens require modality breakdown");
   const hit=count(cached-audioHit-imageHit);
   const half=count(record.input_cache_write_30m_tokens ?? 0), twelve=count(record.input_cache_write_12h_tokens);
   if (record.input_cache_write_tokens!=null && record.input_cache_write_tokens!==half+twelve)

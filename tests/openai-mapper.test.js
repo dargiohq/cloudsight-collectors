@@ -49,3 +49,10 @@ test("text, cached image and audio parts conserve tokens",()=>{
   assert.equal(events[2].inputEndpoint,"gpt-realtime-image-cached-input");
   assert.equal(events[3].outputEndpoint,"gpt-realtime-audio-output");
 });
+test("image request details include cached units and image output",()=>{
+  const events=eventsFor({model:"gpt-image-2",batch:true,input_tokens:150,output_tokens:400,
+    input_tokens_details:{image_tokens:120,cached_tokens:80,cached_tokens_details:{image_tokens:70}}});
+  assert.deepEqual(events.map(e=>e.inputUnits),[20,10,50,70]);
+  assert.equal(events[2].outputEndpoint,"gpt-image-2-batch-image-output");
+  assert.equal(events[2].outputUnits,400);
+});
