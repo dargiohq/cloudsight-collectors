@@ -87,6 +87,12 @@ export function createJsonServer(handler, options = {}) {
     const origin = requestOrigin(request);
 
     try {
+      if (options.retired) {
+        if (request.method === "GET" && url.pathname === "/health") {
+          return writeJson(response, 200, { status: "retired", acceptingEvents: false });
+        }
+        return writeJson(response, 410, { status: "RETIRED", acceptingEvents: false });
+      }
       cleanupJobs(jobs, jobTtlMs, maxJobs);
 
       if (request.method === "GET" && url.pathname === "/") {

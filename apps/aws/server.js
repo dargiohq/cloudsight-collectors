@@ -17,7 +17,7 @@ const server = createJsonServer(async ({ body }) => {
     batch,
     dryRun: process.env.DRY_RUN === "true"
   });
-});
+}, { retired: process.env.CLOUDSIGHT_AWS_RELAY_RETIRED === "true" });
 
 server.listen(port, () => {
   console.log(`AWS collector listening on :${port}`);
