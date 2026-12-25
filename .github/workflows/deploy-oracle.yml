@@ -65,8 +65,9 @@ jobs:
             rm -rf "$STAGE" "$ARCHIVE"
 
             cd "$ROOT/oracle-cloudsight-stack"
+            "$ROOT/dargio-cloudsight-backend/deploy/oracle-cloudsight-stack/scripts/billing-gate.sh" running
             docker compose build collector-aws collector-gcp collector-azure collector-openai
-            docker compose up -d collector-aws collector-gcp collector-azure collector-openai
+            docker compose up -d --no-build --no-deps collector-aws collector-gcp collector-azure collector-openai
             docker compose ps collector-aws collector-gcp collector-azure collector-openai
 
             docker compose exec -T collector-aws node -e "fetch(\"http://127.0.0.1:9093/health\").then(async (response) => { if (!response.ok) { throw new Error(await response.text()); } console.log(await response.text()); }).catch((error) => { console.error(error); process.exit(1); })"
