@@ -170,7 +170,7 @@ export async function discoverAwsInventory({ regions = [], clientFactory, useCac
           const seen = new Set();
           do {
             const page = await client.send(new DescribeDBClustersCommand(marker ? { Marker: marker } : {}));
-            resources.push(...(page.DBClusters || []).map(c => ({ service: String(c.Engine).includes("aurora") ? "aurora" : "rds", serviceFamily: String(c.Engine).includes("aurora") ? "Aurora" : "RDS", resourceId: c.DBClusterArn || c.DBClusterIdentifier, region, engine: c.Engine })));
+            resources.push(...(page.DBClusters || []).map(c => ({ service: String(c.Engine).includes("aurora") ? "aurora" : "rds", serviceFamily: String(c.Engine).includes("aurora") ? "Aurora" : "RDS", clusterOnly:true, resourceId: c.DBClusterArn || c.DBClusterIdentifier, region, engine: c.Engine })));
             marker = page.Marker;
             if (marker && seen.has(marker)) throw new Error("Repeated RDS pagination token");
             if (marker) seen.add(marker);

@@ -21,14 +21,18 @@ function s3RecordToEvent(record, context) {
 }
 
 function eventBridgeS3ToEvent(payload, context) {
+  const api=payload.detail?.eventName;
+  const read=["GetObject","HeadObject"].includes(api);
+  if(payload.detail?.errorCode || (!read && (api ? !["PutObject","CopyObject","CompleteMultipartUpload"].includes(api) : payload["detail-type"]!=="Object Created")))
+    throw new Error("Unsupported S3 operation");
   const bucketName = payload?.detail?.bucket?.name || payload?.detail?.requestParameters?.bucketName || "";
   const objectKey = payload?.detail?.object?.key || payload?.detail?.requestParameters?.key || "";
   return buildCollectorEvent({
     service: "AWS",
     inputEndpoint: "s3-put",
     outputEndpoint: "s3-get",
-    inputUnits: 1,
-    outputUnits: 0,
+    inputUnits: read?0:1,
+    outputUnits: read?1:0,
     timestamp: payload.time || new Date().toISOString(),
     sourceType: "EVENTBRIDGE",
     sourceReference: objectKey ? `${bucketName}/${objectKey}` : (payload["detail-type"] || "Object Created"),
@@ -163,11 +167,22 @@ export function mapAwsPayloadToBatch(payload, context = {}) {
   let events = [];
 
   if (Array.isArray(payload?.Records) && payload.Records[0]?.eventSource === "aws:s3") {
+    if(payload.Records.some(r=>r.eventSource!=="aws:s3" || !r.eventName?.startsWith("ObjectCreated:"))) throw new Error("Unsupported S3 record");
     events = payload.Records.map((record) => s3RecordToEvent(record, context));
   } else if (payload?.source === "aws.s3" || payload?.detail?.bucket?.name || payload?.detail?.requestParameters?.bucketName) {
     events = [eventBridgeS3ToEvent(payload, context)];
   } else if (payload?.metricType) {
-    events = [metricSummaryToEvent(payload, context)];
+    const metric=metricSummaryToEvent(payload, context);
+    if(payload.windowMinutes) metric.sourceReference+="@"+payload.windowMinutes+"m";
+    if(payload.metricType==="lambda-summary"){
+      metric.tags.lambdaGbSeconds=metric.outputUnits.toFixed(9);
+      metric.outputUnits=Math.floor(Number(metric.tags.lambdaGbSeconds));
+    }
+    if(payload.metricType==="queueing-summary"){
+      // Message counters are operational evidence, not billable API request counts.
+      metric.tags.feature="sent="+metric.inputUnits+",received="+Number(payload.received||0)+",deleted="+Number(payload.deleted||0)+",published="+metric.outputUnits+",delivered="+Number(payload.delivered||0);
+    }
+    events=[metric];
   } else {
     throw new Error("Unsupported AWS payload shape");
   }
@@ -176,7 +191,7 @@ export function mapAwsPayloadToBatch(payload, context = {}) {
     provider: "AWS",
     collectorName: context.collectorName || "aws-collector",
     mode: context.mode || "AUTOMATIC",
-    batchReference: payload.id || payload.batchReference || `aws-${Date.now()}`,
+    batchReference: payload.batchReference || payload.id || `aws-${Date.now()}`,
     events
   });
 }

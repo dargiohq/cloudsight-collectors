@@ -68,3 +68,16 @@ test("maps Aurora-discovered RDS summaries without changing the CloudSight event
   assert.equal(batch.events[0].tags.serviceFamily, "Aurora");
   assert.equal(batch.events[0].tags.providerAccount, "prod-account");
 });
+test('existing S3 read events cannot become writes and deletes are excluded',()=>{
+ const read=mapAwsPayloadToBatch({source:'aws.s3',detail:{eventName:'GetObject'}});
+ assert.equal(read.events[0].inputUnits,0);assert.equal(read.events[0].outputUnits,1);
+ assert.throws(()=>mapAwsPayloadToBatch({source:'aws.s3',detail:{eventName:'DeleteObject'}}));
+});
+test('queue delivery evidence is separate from estimated send and publish units',()=>{
+ const e=mapAwsPayloadToBatch({metricType:'queueing-summary',received:5,deleted:3,delivered:2}).events[0];
+ assert.match(e.tags.feature,/received=5,deleted=3/);assert.equal(e.inputUnits+e.outputUnits,0);
+});
+test('lambda fractional GB seconds survive the integer event contract',()=>{
+ const e=mapAwsPayloadToBatch({metricType:'lambda-summary',invocations:1,gbSeconds:0.0025}).events[0];
+ assert.equal(e.outputUnits,0);assert.equal(e.tags.lambdaGbSeconds,'0.002500000');
+});

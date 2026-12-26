@@ -7,6 +7,7 @@ const NON_PII_TAG_KEYS = new Set([
   "subscription",
   "serviceFamily",
   "feature",
+  "lambdaGbSeconds",
   "team",
   "product"
 ]);

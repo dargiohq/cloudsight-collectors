@@ -3,7 +3,7 @@ import { CloudWatchClient, GetMetricDataCommand } from "@aws-sdk/client-cloudwat
 const METRIC_QUERIES = {
   "lambda-summary": [
     { id: "invocations", expression: "SUM(SEARCH('{AWS/Lambda,FunctionName} MetricName=\"Invocations\"', 'Sum', 300))" },
-    { id: "durationMs", expression: "SUM(SEARCH('{AWS/Lambda,FunctionName} MetricName=\"Duration\"', 'Average', 300))" }
+    { id: "durationMs", expression: "SUM(SEARCH('{AWS/Lambda,FunctionName} MetricName=\"Duration\"', 'Sum', 300))" }
   ],
   "api-gateway-summary": [
     { id: "requests", expression: "SUM(SEARCH('{AWS/ApiGateway,ApiName,Stage,Method,Resource} MetricName=\"Count\"', 'Sum', 300))" }
@@ -20,6 +20,9 @@ const METRIC_QUERIES = {
   "rds-summary": [],
   "queueing-summary": [
     { id: "sqsRequests", expression: "SUM(SEARCH('{AWS/SQS,QueueName} MetricName=\"NumberOfMessagesSent\"', 'Sum', 300))" },
+    { id: "received", expression: "SUM(SEARCH('{AWS/SQS,QueueName} MetricName=\"NumberOfMessagesReceived\"', 'Sum', 300))" },
+    { id: "deleted", expression: "SUM(SEARCH('{AWS/SQS,QueueName} MetricName=\"NumberOfMessagesDeleted\"', 'Sum', 300))" },
+    { id: "delivered", expression: "SUM(SEARCH('{AWS/SNS,TopicName} MetricName=\"NumberOfNotificationsDelivered\"', 'Sum', 300))" },
     { id: "snsPublishes", expression: "SUM(SEARCH('{AWS/SNS,TopicName} MetricName=\"NumberOfMessagesPublished\"', 'Sum', 300))" }
   ]
 };
@@ -33,7 +36,7 @@ async function fetchCloudWatchMetrics(region, input, clientFactory) {
     do {
       const page = await client.send(new GetMetricDataCommand({ ...input, ...(nextToken ? { NextToken: nextToken } : {}) }));
       for (const series of page.MetricDataResults || []) {
-        if (series.StatusCode === "InternalError" || series.StatusCode === "Forbidden") {
+        if (series.StatusCode && series.StatusCode !== "Complete" && !(series.StatusCode === "PartialData" && page.NextToken)) {
           throw new Error(`CloudWatch metric ${series.Id} failed: ${series.StatusCode}`);
         }
         const previous = results.get(series.Id);
@@ -53,15 +56,25 @@ async function fetchCloudWatchMetrics(region, input, clientFactory) {
   }
 }
 
-function latestValue(payload, id) {
+function windowTotal(payload, id) {
   const result = (payload.MetricDataResults || []).find((item) => item.Id === id);
-  const values = result?.Values || [];
-  const value = values.length ? Number(values[0]) : 0;
-  return Number.isFinite(value) ? value : 0;
+  if (!result) throw new Error("Missing CloudWatch series " + id);
+  const seen = new Map();
+  for (const [i,value] of (result.Values || []).entries()) {
+    if (!Number.isFinite(value) || value < 0) throw new Error("Invalid CloudWatch value");
+    const key = result.Timestamps?.[i]?.getTime() ?? i;
+    if (seen.has(key) && seen.get(key)!==value) throw new Error("Conflicting metric point");
+    seen.set(key,value);
+  }
+  return [...seen.values()].reduce((a,b)=>a+b,0);
 }
 
 function collectionWindowHours(event) {
-  const minutes = Number(event.windowMinutes || process.env.CLOUDSIGHT_METRIC_WINDOW_MINUTES || 5);
+  const rate=process.env.CLOUDSIGHT_AWS_RATE;
+  const match=rate?.match(/^rate\((\d+) (minute|hour)s?\)$/);
+  if(rate && !match) throw new Error("Unsupported collector schedule");
+  const configured=match && Number(match[1])*(match[2]==="hour"?60:1);
+  const minutes = Number(event.windowMinutes || configured || process.env.CLOUDSIGHT_METRIC_WINDOW_MINUTES || 5);
   return Number.isFinite(minutes) && minutes > 0 ? minutes / 60 : 5 / 60;
 }
 
@@ -80,11 +93,14 @@ function sumNumbers(items, field) {
   }, 0);
 }
 
-function averageLambdaMemoryGb(inventory) {
-  const lambdas = resourcesFor(inventory, "lambda");
-  if (!lambdas.length) return 0.125;
-  const memoryMb = sumNumbers(lambdas, "memorySizeMb") / lambdas.length;
-  return Math.max(memoryMb || 128, 128) / 1024;
+function lambdaQueries(functions) {
+  if (functions.length>250) throw new Error("Lambda inventory exceeds one 500-metric window");
+  return functions.flatMap(({resourceId},i)=>["Invocations","Duration"].map((MetricName,j)=>({
+    Id:(j?"d":"i")+i,ReturnData:true,
+    MetricStat:{Metric:{Namespace:"AWS/Lambda",MetricName,Dimensions:[
+      {Name:"FunctionName",Value:resourceId.split(":").pop()}
+    ]},Period:300,Stat:"Sum"}
+  })));
 }
 
 export async function enrichAwsMetricSummary(event, context = {}, { clientFactory = (region) => new CloudWatchClient({ region, maxAttempts: 2 }) } = {}) {
@@ -93,6 +109,14 @@ export async function enrichAwsMetricSummary(event, context = {}, { clientFactor
   if (!queries) {
     return event;
   }
+  const region = event.regionCode || context.regionCode || process.env.AWS_REGION || "us-east-1";
+  const minutes=Math.round(collectionWindowHours(event)*60);
+  if (!Number.isInteger(minutes) || minutes%5 || minutes>1440) throw new Error("Invalid AWS metric interval");
+  // Use the scheduled instant, not delivery time. Leave a complete period for publication.
+  const anchor=event.scheduledAt ? Date.parse(event.scheduledAt) : Date.now();
+  const end=new Date(Math.floor(anchor/300000)*300000-300000);
+  const start=new Date(end.getTime()-minutes*60000);
+  event={...event,windowMinutes:minutes,timestamp:start.toISOString(),batchReference:"aws-"+region+"-"+metricType+"-"+start.getTime()};
   if (metricType === "ec2-ebs-summary") {
     const inventory = event.discoveryInventory || {};
     const coreHours = sumNumbers(resourcesFor(inventory, "ec2"), "vcpus") * collectionWindowHours(event);
@@ -110,18 +134,18 @@ export async function enrichAwsMetricSummary(event, context = {}, { clientFactor
     ];
     return {
       ...event,
-      instanceHours: databaseResources.length * collectionWindowHours(event),
+      instanceHours: databaseResources.filter(r=>!r.clusterOnly).length * collectionWindowHours(event),
       hasAurora: Number(services.aurora || 0) > 0
     };
   }
-  const region = event.regionCode || context.regionCode || process.env.AWS_REGION || "us-east-1";
-  const end = new Date();
-  const start = new Date(end.getTime() - 5 * 60 * 1000);
+  const functions=metricType==="lambda-summary" ? resourcesFor(event.discoveryInventory,"lambda") : [];
+  const mixed=new Set(functions.map(f=>f.memorySizeMb)).size>1;
+  if(mixed && functions.some(f=>!f.resourceId)) throw new Error("Missing Lambda identity");
   const payload = await fetchCloudWatchMetrics(region === "global" ? "us-east-1" : region, {
     StartTime: start,
     EndTime: end,
     ScanBy: "TimestampDescending",
-    MetricDataQueries: queries.map((query) => ({
+    MetricDataQueries: mixed ? lambdaQueries(functions) : queries.map((query) => ({
       Id: query.id,
       Expression: query.expression,
       ReturnData: true,
@@ -130,22 +154,29 @@ export async function enrichAwsMetricSummary(event, context = {}, { clientFactor
   }, clientFactory);
 
   if (metricType === "lambda-summary") {
-    const invocations = latestValue(payload, "invocations");
-    const averageDurationMs = latestValue(payload, "durationMs");
-    const memoryGb = averageLambdaMemoryGb(event.discoveryInventory);
-    return { ...event, invocations, gbSeconds: (averageDurationMs * invocations * memoryGb) / 1000 };
+    if(!functions.length || event.discoveryInventory?.errors?.some(e=>e.service==="lambda"))
+      throw new Error("Cannot weight Lambda duration without inventory");
+    let invocations=0, gbSeconds=0;
+    for(const [i,fn] of (mixed?functions:functions.slice(0,1)).entries()){
+      const count=windowTotal(payload,mixed?"i"+i:"invocations");
+      const duration=windowTotal(payload,mixed?"d"+i:"durationMs");
+      if(!(fn.memorySizeMb>0) || (count>0 && !duration)) throw new Error("Incomplete Lambda metrics");
+      invocations+=count;
+      gbSeconds+=duration*fn.memorySizeMb/1024000;
+    }
+    return {...event,invocations,gbSeconds};
   }
   if (metricType === "api-gateway-summary") {
-    return { ...event, requests: latestValue(payload, "requests"), egressGb: 0 };
+    return { ...event, requests: windowTotal(payload, "requests"), egressGb: 0 };
   }
   if (metricType === "dynamodb-summary") {
-    return { ...event, readUnits: latestValue(payload, "readUnits"), writeUnits: latestValue(payload, "writeUnits") };
+    return { ...event, readUnits: windowTotal(payload, "readUnits"), writeUnits: windowTotal(payload, "writeUnits") };
   }
   if (metricType === "cloudfront-summary") {
-    return { ...event, requests: latestValue(payload, "requests"), egressGb: latestValue(payload, "egressGb") / (1024 ** 3) };
+    return { ...event, requests: windowTotal(payload, "requests"), egressGb: windowTotal(payload, "egressGb") / (1024 ** 3) };
   }
   if (metricType === "queueing-summary") {
-    return { ...event, sqsRequests: latestValue(payload, "sqsRequests"), snsPublishes: latestValue(payload, "snsPublishes") };
+    return { ...event, sqsRequests: windowTotal(payload, "sqsRequests"), received:windowTotal(payload,"received"), deleted:windowTotal(payload,"deleted"), delivered:windowTotal(payload,"delivered"), snsPublishes: windowTotal(payload, "snsPublishes") };
   }
   return event;
 }
