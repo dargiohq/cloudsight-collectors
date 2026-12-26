@@ -10,6 +10,14 @@ export function createAwsHandler({
   post = postCollectorBatch,
 } = {}) {
  return async function handler(event) {
+  // Scheduled billing windows must have a stable delivery-independent timestamp.
+  // An old constant-input rule cannot be safely replayed after a boundary.
+  const scheduledBilling = Boolean(event.metricType && event.metricType !== "ecs-discovery");
+  if (scheduledBilling) {
+    if (typeof event.scheduledAt !== "string" || !Number.isFinite(Date.parse(event.scheduledAt))) {
+      throw new Error("AWS billing summary requires scheduledAt; update the EventBridge rule/template before upgrading the collector runtime");
+    }
+  }
   const configuredRegions = regions();
   if (event.metricType && !event.regionCode && configuredRegions.length > 1 && event.metricType !== "cloudfront-summary") {
     const responses = [];
@@ -52,8 +60,17 @@ export function createAwsHandler({
   const payload = await post({
     collectorName: batch.collectorName,
     batch,
-    dryRun: process.env.DRY_RUN === "true"
+    dryRun: process.env.DRY_RUN === "true",
+    // Direct usage has no stable batch receipt and cannot safely retry a window.
+    allowDirectUsageFallback: !scheduledBilling
   });
+  // An async Lambda return value does not indicate a failed invocation. Once
+  // transport retries are exhausted, throw so the platform can retry the same
+  // stable scheduled batch. Do not log returned payloads or credentials.
+  if (scheduledBilling && payload.status !== "SUCCESS" && payload.status !== "DRY_RUN") {
+    const status = payload.status === "RATE_LIMITED" ? "RATE_LIMITED" : "ERROR";
+    throw new Error("CloudSight scheduled batch delivery failed: " + status);
+  }
   return {
     statusCode: 200,
     body: JSON.stringify(payload)

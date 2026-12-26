@@ -128,3 +128,11 @@ Optional fallback env var:
 Customer CloudFormation downloads include a bundled Node.js 22 runtime, so they do not need a source checkout or SAM packaging. AWS SDK v3 clients are provided by the Lambda runtime. After changing the AWS handler or shared collector code, run `npm ci` and `npm run build:aws-runtime` with the backend repository checked out beside this repository. Commit the generated backend `src/main/resources/collectors/aws-handler.cjs` with the corresponding source change. The optional output path is `npm run build:aws-runtime -- /absolute/path/aws-handler.cjs`.
 
 One target can poll supported metrics in its configured region group. The EventBridge S3 rule receives object events in the stack's deployment region. Use separate regional targets where regional event capture is needed. Global CloudFront metrics run once per target.
+
+### AWS scheduled billing upgrade compatibility
+
+Upgrade the CloudFormation/SAM schedule rules and collector runtime as a coordinated change. The seven scheduled billing rule targets must use an EventBridge input transformer that supplies the originating event time as `scheduledAt` and pass the selected `MetricScheduleRate` through `CLOUDSIGHT_AWS_RATE`. The runtime rejects old constant-payload billing schedules before it queries CloudWatch, rather than silently selecting a different time window on retry. ECS inventory-only discovery is not a billing summary and does not require a timestamp.
+
+When a scheduled batch exhausts transport retries, the handler raises an invocation error so asynchronous retry uses the same scheduled batch identity; already accepted regions/batches are deduplicated by the backend. Dry-run and skipped modules retain their existing behavior. Scheduled billing disables direct-usage fallback even if configured globally, because the direct path has no scheduled batch receipt. Do not upgrade a deployed runtime alone without its rules.
+
+For offline compatibility testing, run `npm test`. The synthetic fixture in `tests/fixtures/aws-lambda-scheduled.json` is generated from four invocations (0.225 GB-seconds), with stable batch identity across retry times. Regenerate with `UPDATE_AWS_FIXTURE=true node --test tests/aws-paired-fixture.test.js`, and copy the fixture into the corresponding backend test resources when changing the contract. This test does not call AWS.
