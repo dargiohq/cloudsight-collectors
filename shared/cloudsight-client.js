@@ -135,6 +135,17 @@ async function performCollectorPost({
           body: JSON.stringify(normalizedBatch)
         });
 
+        if (isRedirect(response.status)) {
+          // Redirect targets are never authorized by a transport response. Do not
+          // follow, echo the Location/body, try another candidate, or relay usage.
+          const error = "CloudSight collector redirect refused; configure the final approved base URL.";
+          candidateErrors.push({ endpoint, attempt, httpStatus: response.status, error });
+          return {
+            status: "ERROR", endpoint, attempts: attempt,
+            candidatesTried: [...new Set(attemptedCandidates)], candidateErrors,
+            httpStatus: response.status, error, response: {}
+          };
+        }
         const text = await response.text();
         const payload = safeJson(text);
         lastPayload = payload;
@@ -252,6 +263,7 @@ async function warmCloudSightBase(baseUrl) {
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const response = await timedFetch(endpoint, { method: "GET" });
+      if (isRedirect(response.status)) return false;
       const text = await response.text();
       if (response.ok) {
         return true;
@@ -394,6 +406,13 @@ async function fallbackToCollectorUsageApi(baseUrl, apiKey, normalizedBatch) {
       })
     });
 
+    if (isRedirect(response.status)) {
+      return {
+        status: "ERROR", endpoint, httpStatus: response.status,
+        error: "CloudSight usage relay redirect refused; configure the final approved base URL.",
+        response: {}
+      };
+    }
     const text = await response.text();
     const payload = safeJson(text);
     if (!response.ok) {
@@ -448,8 +467,15 @@ async function timedFetch(url, options = {}) {
     : undefined;
   return fetch(url, {
     ...options,
+    // Keep both workspace and dedicated collector credentials on the explicitly
+    // configured endpoint; fetch must never implicitly follow a Location header.
+    redirect: "manual",
     signal
   });
+}
+
+function isRedirect(status) {
+  return status >= 300 && status < 400;
 }
 
 function retryDelayMs(attempt, retryAfterHeader) {

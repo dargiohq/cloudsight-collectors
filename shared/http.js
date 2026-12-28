@@ -3,23 +3,108 @@ import { randomUUID } from "node:crypto";
 
 const DEFAULT_JOB_TTL_MS = 30 * 60 * 1000;
 const DEFAULT_MAX_JOBS = 500;
+// A bounded per-process envelope. Existing small/medium batches stay unchanged;
+// operators can deliberately size this for supported payloads and memory budgets.
+const DEFAULT_MAX_BODY_BYTES = 8 * 1024 * 1024;
+const DEFAULT_MAX_ACTIVE_JOBS = 4;
+const DEFAULT_BODY_TIMEOUT_MS = 30000;
 
-export async function readJsonBody(request) {
-  const chunks = [];
-  for await (const chunk of request) {
-    chunks.push(chunk);
+class RequestInputError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
   }
-  const body = Buffer.concat(chunks).toString("utf8");
-  return body ? JSON.parse(body) : {};
 }
 
-export function writeJson(response, statusCode, payload) {
+function positiveInteger(value, name, ceiling) {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number) || number < 1 || number > ceiling) {
+    throw new RangeError(`${name} must be a positive integer no greater than ${ceiling}`);
+  }
+  return number;
+}
+
+function tooLarge() {
+  return new RequestInputError(413, "PAYLOAD_TOO_LARGE", "Collector payload exceeds the configured body limit");
+}
+
+export async function readJsonBody(request, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, bodyTimeoutMs = DEFAULT_BODY_TIMEOUT_MS) {
+  const declared = request.headers["content-length"];
+  if (declared !== undefined && Number(declared) > maxBodyBytes) throw tooLarge();
+
+  // Use stream events so rejecting a chunk does not implicitly destroy the
+  // socket before HTTP 413/408 can be returned to the caller.
+  const body = await new Promise((resolve, reject) => {
+    let length = 0;
+    let settled = false;
+    const chunks = [];
+    const timer = setTimeout(() => fail(new RequestInputError(408, "REQUEST_TIMEOUT", "Collector request body did not complete before its deadline")), bodyTimeoutMs);
+    function cleanup() {
+      clearTimeout(timer);
+      request.removeListener("data", onData);
+      request.removeListener("end", onEnd);
+      request.removeListener("aborted", onAborted);
+      request.removeListener("error", onError);
+    }
+    function fail(error) {
+      if (settled) return;
+      settled = true;
+      request.pause();
+      cleanup();
+      // A peer can disconnect after rejection while the response closes.
+      request.once("error", () => {});
+      reject(error);
+    }
+    function onData(chunk) {
+      if (chunk.length > maxBodyBytes - length) return fail(tooLarge());
+      length += chunk.length;
+      chunks.push(chunk);
+    }
+    function onEnd() {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks, length).toString("utf8"));
+    }
+    function onAborted() {
+      fail(new RequestInputError(400, "INVALID_REQUEST", "Collector request body was interrupted"));
+    }
+    function onError() {
+      fail(new RequestInputError(400, "INVALID_REQUEST", "Collector request body could not be read"));
+    }
+    request.on("data", onData);
+    request.on("end", onEnd);
+    request.on("aborted", onAborted);
+    request.on("error", onError);
+  });
+  try {
+    return body ? JSON.parse(body) : {};
+  } catch {
+    throw new RequestInputError(400, "INVALID_JSON", "Collector request body must be valid JSON");
+  }
+}
+
+export function writeJson(response, statusCode, payload, headers = {}) {
   const body = JSON.stringify(payload, null, 2);
   response.writeHead(statusCode, {
     "Content-Type": "application/json",
-    "Content-Length": Buffer.byteLength(body)
+    "Content-Length": Buffer.byteLength(body),
+    ...headers
   });
   response.end(body);
+}
+
+function rejectRequest(request, response, status, code, message, headers = {}) {
+  // Do not continue reading an unadmitted/oversize body. Flush the small error
+  // response, then close rather than leave an incomplete request on keepalive.
+  if (response.destroyed || response.writableEnded) return;
+  request.pause();
+  request.once("error", () => {});
+  response.once("finish", () => {
+    if (!request.complete) request.destroy();
+  });
+  return writeJson(response, status, { status: code, error: message }, { "Connection": "close", ...headers });
 }
 
 function requestOrigin(request) {
@@ -28,20 +113,27 @@ function requestOrigin(request) {
   return `${protocol}://${host}`;
 }
 
-function cleanupJobs(jobs, ttlMs, maxJobs) {
+function cleanupJobs(jobs, ttlMs) {
   const cutoff = Date.now() - ttlMs;
   for (const [jobId, job] of jobs.entries()) {
-    if ((job.completedAtEpochMs || job.acceptedAtEpochMs || 0) < cutoff) {
+    // Receipt TTL starts when work completes. Never orphan a running job.
+    if (job.state === "COMPLETED" && job.completedAtEpochMs < cutoff) {
       jobs.delete(jobId);
     }
   }
-  while (jobs.size > maxJobs) {
-    const oldest = jobs.keys().next().value;
-    if (!oldest) {
-      break;
-    }
-    jobs.delete(oldest);
+}
+
+function reserveJobRecord(jobs, maxJobs) {
+  if (jobs.size < maxJobs) return true;
+  // Like the previous count cap, terminal history can be compacted under
+  // pressure. Choose the oldest completed record, not the oldest admission.
+  const completed = [...jobs.values()].filter(job => job.state === "COMPLETED")
+    .sort((a, b) => a.completedAtEpochMs - b.completedAtEpochMs);
+  for (const job of completed) {
+    if (jobs.size < maxJobs) break;
+    jobs.delete(job.jobId);
   }
+  return jobs.size < maxJobs;
 }
 
 function jobPayload(job, origin) {
@@ -77,8 +169,13 @@ function jobPayload(job, origin) {
 
 export function createJsonServer(handler, options = {}) {
   const jobs = new Map();
-  const jobTtlMs = Number(options.jobTtlMs || DEFAULT_JOB_TTL_MS);
-  const maxJobs = Number(options.maxJobs || DEFAULT_MAX_JOBS);
+  const jobTtlMs = positiveInteger(options.jobTtlMs ?? DEFAULT_JOB_TTL_MS, "jobTtlMs", 86400000);
+  const maxJobs = positiveInteger(options.maxJobs ?? DEFAULT_MAX_JOBS, "maxJobs", 5000);
+  const maxActiveJobs = positiveInteger(options.maxActiveJobs ?? process.env.COLLECTOR_MAX_ACTIVE_JOBS ?? Math.min(DEFAULT_MAX_ACTIVE_JOBS, maxJobs), "maxActiveJobs", Math.min(64, maxJobs));
+  const maxBodyBytes = positiveInteger(options.maxBodyBytes ?? process.env.COLLECTOR_MAX_BODY_BYTES ?? DEFAULT_MAX_BODY_BYTES, "maxBodyBytes", 32 * 1024 * 1024);
+  const bodyTimeoutMs = positiveInteger(options.bodyTimeoutMs ?? process.env.COLLECTOR_BODY_TIMEOUT_MS ?? DEFAULT_BODY_TIMEOUT_MS, "bodyTimeoutMs", 120000);
+  // Includes bodies being read/parsed as well as accepted and running jobs.
+  let activeAdmissions = 0;
 
   return http.createServer(async (request, response) => {
     const startedAt = Date.now();
@@ -93,7 +190,7 @@ export function createJsonServer(handler, options = {}) {
         }
         return writeJson(response, 410, { status: "RETIRED", acceptingEvents: false });
       }
-      cleanupJobs(jobs, jobTtlMs, maxJobs);
+      cleanupJobs(jobs, jobTtlMs);
 
       if (request.method === "GET" && url.pathname === "/") {
         return writeJson(response, 200, {
@@ -125,7 +222,22 @@ export function createJsonServer(handler, options = {}) {
         return writeJson(response, 405, { error: "Method not allowed" });
       }
 
-      const body = await readJsonBody(request);
+      if (activeAdmissions >= maxActiveJobs) {
+        return rejectRequest(request, response, 429, "CAPACITY_EXCEEDED", "Collector is at its active job limit", { "Retry-After": "1" });
+      }
+      activeAdmissions++;
+      let body;
+      try {
+        body = await readJsonBody(request, maxBodyBytes, bodyTimeoutMs);
+      } catch (error) {
+        activeAdmissions--;
+        if (error instanceof RequestInputError) return rejectRequest(request, response, error.status, error.code, error.message);
+        throw error;
+      }
+      if (!reserveJobRecord(jobs, maxJobs)) {
+        activeAdmissions--;
+        return rejectRequest(request, response, 429, "CAPACITY_EXCEEDED", "Collector job registry is full", { "Retry-After": "1" });
+      }
       const jobId = randomUUID();
       const acceptedAt = new Date().toISOString();
       const job = {
@@ -162,6 +274,8 @@ export function createJsonServer(handler, options = {}) {
             error: job.error
           };
           console.error(`[collector:${requestId}] failed job=${jobId} in ${job.completedAtEpochMs - startedAt}ms`, error);
+        } finally {
+          activeAdmissions--;
         }
       });
 
