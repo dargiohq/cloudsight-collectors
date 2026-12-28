@@ -136,3 +136,20 @@ Upgrade the CloudFormation/SAM schedule rules and collector runtime as a coordin
 When a scheduled batch exhausts transport retries, the handler raises an invocation error so asynchronous retry uses the same scheduled batch identity; already accepted regions/batches are deduplicated by the backend. Dry-run and skipped modules retain their existing behavior. Scheduled billing disables direct-usage fallback even if configured globally, because the direct path has no scheduled batch receipt. Do not upgrade a deployed runtime alone without its rules.
 
 For offline compatibility testing, run `npm test`. The synthetic fixture in `tests/fixtures/aws-lambda-scheduled.json` is generated from four invocations (0.225 GB-seconds), with stable batch identity across retry times. Regenerate with `UPDATE_AWS_FIXTURE=true node --test tests/aws-paired-fixture.test.js`, and copy the fixture into the corresponding backend test resources when changing the contract. This test does not call AWS.
+
+### Standalone OpenAI sync exit status
+
+The standalone `node apps/openai-sync/sync.js` worker exits zero only when
+CloudSight explicitly confirms successful ingestion (including an accepted
+duplicate receipt with zero newly stored rows), or when the operator explicitly
+requested `DRY_RUN=true`. Dry runs do not submit usage. A rate-limited or failed
+dispatch, an absent/invalid backend acknowledgement, invalid usage input, or a
+provider/mapping error exits nonzero. Empty usage responses continue to fail
+closed under the existing mapper contract; do not infer a successful zero-usage
+observation from an error or missing data. Failure output is deliberately
+bounded and excludes provider/backend response bodies, exception text and keys.
+Successful ingestion output contains status, acknowledged stored count (if
+present), and attempt count; it does not echo earlier failed responses. Explicit
+dry-run output remains the existing normalized preview.
+This change does not alter the HTTP collector server, shared transport, stable
+daily receipt identity, or the AWS customer installation runtime.

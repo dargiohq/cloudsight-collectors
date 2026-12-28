@@ -62,13 +62,55 @@ export async function runOpenAiSync({ dryRun = process.env.DRY_RUN === "true" } 
   });
 }
 
+// The standalone worker must signal failure to its scheduler, not just print it.
+// The shared client treats HTTP 2xx as transport success; require the explicit
+// ingestion acknowledgement too. A duplicate receipt (stored=0) is successful.
+function completedStandaloneDispatch(result, dryRun) {
+  return (dryRun && result?.status === "DRY_RUN")
+    || (result?.status === "SUCCESS" && result?.response?.status === "SUCCESS");
+}
+
 if (process.argv[1] === new URL(import.meta.url).pathname) {
-  runOpenAiSync()
+  const dryRun = process.env.DRY_RUN === "true";
+  runOpenAiSync({ dryRun })
     .then((result) => {
-      console.log(JSON.stringify(result, null, 2));
+      if (completedStandaloneDispatch(result, dryRun)) {
+        if (result.status === "DRY_RUN") {
+          console.log(JSON.stringify(result, null, 2));
+        } else {
+          // Even eventual success can include earlier failed candidate responses.
+          // Report only the acknowledged status and numeric receipt/attempt count.
+          const acknowledgement = { status: "SUCCESS" };
+          if (Number.isSafeInteger(result.response.stored) && result.response.stored >= 0) {
+            acknowledgement.stored = result.response.stored;
+          }
+          const summary = { status: "SUCCESS", response: acknowledgement };
+          if (Number.isSafeInteger(result.attempts) && result.attempts > 0) {
+            summary.attempts = result.attempts;
+          }
+          console.log(JSON.stringify(summary, null, 2));
+        }
+        return;
+      }
+      // Failed dispatch responses may reflect provider/backend bodies or headers.
+      // Never log them (or arbitrary untrusted status text) from the CLI.
+      const summary = {
+        status: result?.status === "RATE_LIMITED" ? "RATE_LIMITED" : "ERROR",
+        message: "CloudSight did not confirm successful OpenAI usage ingestion."
+      };
+      if (Number.isInteger(result?.httpStatus) &&
+          result.httpStatus >= 100 && result.httpStatus <= 599) {
+        summary.httpStatus = result.httpStatus;
+      }
+      console.error(JSON.stringify(summary));
+      process.exitCode = 1;
     })
-    .catch((error) => {
-      console.error(error);
+    .catch(() => {
+      // Provider response text and exception messages can contain sensitive data.
+      console.error(JSON.stringify({
+        status: "ERROR",
+        message: "OpenAI usage sync failed before ingestion could be confirmed."
+      }));
       process.exitCode = 1;
     });
 }
