@@ -10,13 +10,48 @@ permissions:
   contents: read
 
 env:
-  ORACLE_HOST: ${{ secrets.ORACLE_HOST || '129.158.54.236' }}
   ORACLE_USER: ubuntu
   REPO_NAME: cloudsight-collectors
   ARCHIVE_NAME: cloudsight-collectors.tar.gz
 
 jobs:
+  validate-ref:
+    # GitHub expression equality is case-insensitive; the first shell step below
+    # makes the final exact, case-sensitive decision before the deploy job starts.
+    if: >-
+      github.repository == 'dargiohq/cloudsight-collectors' &&
+      github.ref_type == 'branch' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.event.deleted == false))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify exact deployment ref (no credentials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -u nocasematch
+          expected_repository='dargiohq/cloudsight-collectors'
+          expected_ref='refs/heads/main'
+          if [[ "${GITHUB_REPOSITORY:-}" != "$expected_repository" ||
+                "${GITHUB_REF_TYPE:-}" != branch ||
+                "${GITHUB_REF:-}" != "$expected_ref" ]]; then
+            echo "Deployment refused: unexpected repository or exact branch ref." >&2
+            exit 1
+          fi
+          case "${GITHUB_EVENT_NAME:-}" in
+            push)
+              jq -e --arg ref "$expected_ref" --arg repository "$expected_repository" \
+                '(.deleted == false) and (.ref == $ref) and (.repository.full_name == $repository)' \
+                "${GITHUB_EVENT_PATH:?Missing event payload}" >/dev/null
+              ;;
+            workflow_dispatch) ;;
+            *) echo "Deployment refused: unsupported event." >&2; exit 1 ;;
+          esac
+
   deploy:
+    needs: validate-ref
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -25,12 +60,16 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Create source archive
         run: git archive --format=tar.gz --output "/tmp/${ARCHIVE_NAME}" HEAD
 
       - name: Configure SSH
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST || '129.158.54.236' }}
         run: |
           test -n "${{ secrets.ORACLE_SSH_KEY }}" || {
             echo "Missing required repository secret ORACLE_SSH_KEY"
@@ -44,11 +83,15 @@ jobs:
           ssh-keyscan -H "${ORACLE_HOST}" >> ~/.ssh/known_hosts
 
       - name: Upload source bundle
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST || '129.158.54.236' }}
         run: |
           scp -i ~/.ssh/oracle_deploy_key "/tmp/${ARCHIVE_NAME}" \
             "${ORACLE_USER}@${ORACLE_HOST}:/tmp/${ARCHIVE_NAME}"
 
       - name: Deploy collectors on Oracle
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST || '129.158.54.236' }}
         run: |
           ssh -i ~/.ssh/oracle_deploy_key "${ORACLE_USER}@${ORACLE_HOST}" <<'EOF'
           set -euo pipefail
