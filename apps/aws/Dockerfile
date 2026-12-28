@@ -5,4 +5,6 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY . .
 
+USER node
+
 CMD ["node", "apps/aws/server.js"]
