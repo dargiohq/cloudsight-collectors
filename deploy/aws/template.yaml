@@ -40,7 +40,8 @@ Parameters:
   MetricScheduleRate:
     Type: String
     Default: rate(5 minutes)
-    Description: EventBridge schedule for CloudWatch metric summary collection hooks.
+    AllowedValues: ['rate(5 minutes)', 'rate(10 minutes)', 'rate(15 minutes)', 'rate(30 minutes)', 'rate(1 hour)']
+    Description: EventBridge schedule for CloudWatch metric summary collection hooks. CloudWatch metrics and Lambda executions may incur charges.
 
 Resources:
   CloudSightAwsCollector:
@@ -62,6 +63,7 @@ Resources:
           COLLECTOR_REGIONS: !Join [",", !Ref CollectorRegions]
           AWS_ACCOUNT_ID: !Ref CloudAccountLabel
           CLOUDSIGHT_AWS_DISCOVERY: "true"
+          CLOUDSIGHT_AWS_RATE: !Ref MetricScheduleRate
       Policies:
         - AWSLambdaBasicExecutionRole
         - Statement:
@@ -91,48 +93,139 @@ Resources:
                 - aws.s3
               detail-type:
                 - Object Created
-        LambdaMetricSummary:
-          Type: Schedule
-          Properties:
-            Schedule: !Ref MetricScheduleRate
-            Input: !Sub |
-              {"metricType":"lambda-summary","regionCode":"${AWS::Region}","batchReference":"${CollectorName}-lambda-${AWS::Region}"}
-        ApiGatewayMetricSummary:
-          Type: Schedule
-          Properties:
-            Schedule: !Ref MetricScheduleRate
-            Input: !Sub |
-              {"metricType":"api-gateway-summary","regionCode":"${AWS::Region}","batchReference":"${CollectorName}-api-gateway-${AWS::Region}"}
-        Ec2EbsMetricSummary:
-          Type: Schedule
-          Properties:
-            Schedule: !Ref MetricScheduleRate
-            Input: !Sub |
-              {"metricType":"ec2-ebs-summary","regionCode":"${AWS::Region}","batchReference":"${CollectorName}-ec2-ebs-${AWS::Region}"}
-        DynamoDbMetricSummary:
-          Type: Schedule
-          Properties:
-            Schedule: !Ref MetricScheduleRate
-            Input: !Sub |
-              {"metricType":"dynamodb-summary","regionCode":"${AWS::Region}","batchReference":"${CollectorName}-dynamodb-${AWS::Region}"}
-        CloudFrontMetricSummary:
-          Type: Schedule
-          Properties:
-            Schedule: !Ref MetricScheduleRate
-            Input: !Sub |
-              {"metricType":"cloudfront-summary","regionCode":"global","batchReference":"${CollectorName}-cloudfront"}
-        RdsMetricSummary:
-          Type: Schedule
-          Properties:
-            Schedule: !Ref MetricScheduleRate
-            Input: !Sub |
-              {"metricType":"rds-summary","regionCode":"${AWS::Region}","batchReference":"${CollectorName}-rds-${AWS::Region}"}
-        QueueingMetricSummary:
-          Type: Schedule
-          Properties:
-            Schedule: !Ref MetricScheduleRate
-            Input: !Sub |
-              {"metricType":"queueing-summary","regionCode":"${AWS::Region}","batchReference":"${CollectorName}-queueing-${AWS::Region}"}
+
+  LambdaMetricSummary:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: !Ref MetricScheduleRate
+      Targets:
+        - Id: Collector
+          Arn: !GetAtt CloudSightAwsCollector.Arn
+          InputTransformer:
+            InputPathsMap:
+              scheduled: "$.time"
+            InputTemplate: '{"metricType":"lambda-summary","scheduledAt":<scheduled>}'
+  LambdaMetricSummaryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CloudSightAwsCollector
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt LambdaMetricSummary.Arn
+
+  ApiGatewayMetricSummary:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: !Ref MetricScheduleRate
+      Targets:
+        - Id: Collector
+          Arn: !GetAtt CloudSightAwsCollector.Arn
+          InputTransformer:
+            InputPathsMap:
+              scheduled: "$.time"
+            InputTemplate: '{"metricType":"api-gateway-summary","scheduledAt":<scheduled>}'
+  ApiGatewayMetricSummaryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CloudSightAwsCollector
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ApiGatewayMetricSummary.Arn
+
+  Ec2EbsMetricSummary:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: !Ref MetricScheduleRate
+      Targets:
+        - Id: Collector
+          Arn: !GetAtt CloudSightAwsCollector.Arn
+          InputTransformer:
+            InputPathsMap:
+              scheduled: "$.time"
+            InputTemplate: '{"metricType":"ec2-ebs-summary","scheduledAt":<scheduled>}'
+  Ec2EbsMetricSummaryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CloudSightAwsCollector
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt Ec2EbsMetricSummary.Arn
+
+  DynamoDbMetricSummary:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: !Ref MetricScheduleRate
+      Targets:
+        - Id: Collector
+          Arn: !GetAtt CloudSightAwsCollector.Arn
+          InputTransformer:
+            InputPathsMap:
+              scheduled: "$.time"
+            InputTemplate: '{"metricType":"dynamodb-summary","scheduledAt":<scheduled>}'
+  DynamoDbMetricSummaryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CloudSightAwsCollector
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt DynamoDbMetricSummary.Arn
+
+  CloudFrontMetricSummary:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: !Ref MetricScheduleRate
+      Targets:
+        - Id: Collector
+          Arn: !GetAtt CloudSightAwsCollector.Arn
+          InputTransformer:
+            InputPathsMap:
+              scheduled: "$.time"
+            InputTemplate: '{"metricType":"cloudfront-summary","scheduledAt":<scheduled>}'
+  CloudFrontMetricSummaryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CloudSightAwsCollector
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt CloudFrontMetricSummary.Arn
+
+  RdsMetricSummary:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: !Ref MetricScheduleRate
+      Targets:
+        - Id: Collector
+          Arn: !GetAtt CloudSightAwsCollector.Arn
+          InputTransformer:
+            InputPathsMap:
+              scheduled: "$.time"
+            InputTemplate: '{"metricType":"rds-summary","scheduledAt":<scheduled>}'
+  RdsMetricSummaryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CloudSightAwsCollector
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt RdsMetricSummary.Arn
+
+  QueueingMetricSummary:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: !Ref MetricScheduleRate
+      Targets:
+        - Id: Collector
+          Arn: !GetAtt CloudSightAwsCollector.Arn
+          InputTransformer:
+            InputPathsMap:
+              scheduled: "$.time"
+            InputTemplate: '{"metricType":"queueing-summary","scheduledAt":<scheduled>}'
+  QueueingMetricSummaryPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref CloudSightAwsCollector
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt QueueingMetricSummary.Arn
 
 Outputs:
   CollectorFunctionName:

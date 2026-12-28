@@ -21,3 +21,30 @@ test('failed signed ingestion never forwards credentials to an implicit legacy h
     if (originalPublic === undefined) delete process.env.CLOUDSIGHT_PUBLIC_BASE_URL; else process.env.CLOUDSIGHT_PUBLIC_BASE_URL = originalPublic;
   }
 });
+
+test('scheduled receipt-sensitive delivery cannot fall back to direct usage', async (t) => {
+  const oldFallback=process.env.CLOUDSIGHT_ALLOW_DIRECT_USAGE_FALLBACK;
+  const oldAttempts=process.env.CLOUDSIGHT_DISPATCH_ATTEMPTS;
+  process.env.CLOUDSIGHT_ALLOW_DIRECT_USAGE_FALLBACK='true';
+  process.env.CLOUDSIGHT_DISPATCH_ATTEMPTS='1';
+  const paths=[];
+  t.mock.method(globalThis,'fetch', async url => {
+    paths.push(new URL(url).pathname);
+    return new Response('{}',{status:503});
+  });
+  try {
+    const result=await postCollectorBatch({
+      baseUrl:'https://fixture.example.invalid',apiKey:'fixture-only-key',
+      allowDirectUsageFallback:false,
+      batch:{provider:'AWS',collectorName:'fixture',batchReference:'stable-window',
+        events:[{service:'AWS',inputEndpoint:'lambda-request',outputEndpoint:'lambda-duration-gb-second',inputUnits:4,outputUnits:0}]}
+    });
+    assert.equal(result.status,'RATE_LIMITED');
+    assert.deepEqual(paths,['/api/collector/events']);
+  } finally {
+    if(oldFallback===undefined) delete process.env.CLOUDSIGHT_ALLOW_DIRECT_USAGE_FALLBACK;
+    else process.env.CLOUDSIGHT_ALLOW_DIRECT_USAGE_FALLBACK=oldFallback;
+    if(oldAttempts===undefined) delete process.env.CLOUDSIGHT_DISPATCH_ATTEMPTS;
+    else process.env.CLOUDSIGHT_DISPATCH_ATTEMPTS=oldAttempts;
+  }
+});

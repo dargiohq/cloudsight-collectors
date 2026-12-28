@@ -20,7 +20,8 @@ export async function postCollectorBatch({
   collectorKey = process.env.CLOUDSIGHT_COLLECTOR_KEY,
   collectorName,
   batch,
-  dryRun = false
+  dryRun = false,
+  allowDirectUsageFallback = true
 }) {
   required("CLOUDSIGHT_BASE_URL", baseUrl);
   if (!collectorId || !collectorKey) {
@@ -45,7 +46,8 @@ export async function postCollectorBatch({
     apiKey,
     collectorId,
     collectorKey,
-    normalizedBatch
+    normalizedBatch,
+    allowDirectUsageFallback
   }));
 }
 
@@ -99,7 +101,8 @@ async function performCollectorPost({
   apiKey,
   collectorId,
   collectorKey,
-  normalizedBatch
+  normalizedBatch,
+  allowDirectUsageFallback
 }) {
   const maxAttempts = Number(process.env.CLOUDSIGHT_DISPATCH_ATTEMPTS || DEFAULT_DISPATCH_ATTEMPTS);
   const candidates = await discoverCandidateBaseUrls(baseUrl);
@@ -201,7 +204,7 @@ async function performCollectorPost({
     await sleep(retryDelayMs(attempt, retryAfterHeader));
   }
 
-  if (directUsageFallbackAllowed()) {
+  if (allowDirectUsageFallback && directUsageFallbackAllowed()) {
     const fallback = await fallbackToCollectorUsageApiWithPublicFallback(baseUrl, apiKey, normalizedBatch);
     if (fallback) {
       return fallback;

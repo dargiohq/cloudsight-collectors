@@ -1,0 +1,27 @@
+{
+  "provider": "AWS",
+  "collectorName": "aws-fixture",
+  "mode": "AUTOMATIC",
+  "batchReference": "aws-us-east-1-lambda-summary-1798027200000",
+  "events": [
+    {
+      "service": "AWS",
+      "inputEndpoint": "lambda-request",
+      "outputEndpoint": "lambda-duration-gb-second",
+      "inputUnits": 4,
+      "outputUnits": 0,
+      "timestamp": "2026-12-23T12:00:00.000Z",
+      "sourceType": "CLOUDWATCH_METRIC",
+      "sourceReference": "lambda-summary@5m",
+      "regionCode": "us-east-1",
+      "deploymentEnvironment": "Test",
+      "tags": {
+        "serviceFamily": "Lambda",
+        "environment": "Test",
+        "providerAccount": "fixture-account",
+        "region": "us-east-1",
+        "lambdaGbSeconds": "0.225000000"
+      }
+    }
+  ]
+}
