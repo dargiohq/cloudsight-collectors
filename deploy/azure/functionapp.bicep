@@ -1,3 +1,8 @@
+// HISTORICAL REFERENCE ONLY: this Functions starter is not a supported current
+// customer installation of the Node HTTP container collector. Do not deploy
+// it as a modern signed target. Use the generated private Container Apps
+// artifact, approved immutable image and reviewed routing/permissions.
+// Do not automatically replace existing Functions deployments.
 param location string = resourceGroup().location
 param cloudSightBaseUrl string
 @secure()

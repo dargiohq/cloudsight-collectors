@@ -4,7 +4,7 @@ CloudSight collectors are the default integration path for clients that want bro
 
 ## Design
 
-- One collector per provider or environment, not one collector per service
+- One configured collector target per provider/account/environment and applicable region scope, not one collector per service. Generate the approved installation artifact for the selected target in CloudSight.
 - Shared batch contract for AWS, GCP, Azure, and OpenAI
 - Direct `POST /api/usage` remains available as an optional fallback for unsupported workloads or extra safe business context
 
@@ -18,7 +18,7 @@ Collectors forward batches to:
   - `X-COLLECTOR-KEY`
   - `X-COLLECTOR-NAME`
 
-Collector-specific credentials are now the recommended path. Keep `X-API-KEY` only as the optional fallback for direct/manual ingestion or unsupported workloads.
+Collector-specific credentials are the modern signed installation path. Use the dedicated collector ID and credential for the exact workspace/target; keep `X-API-KEY` only for intentionally supported direct/manual ingestion or legacy compatibility, not as proof of an installed collector. Do not place credential values in examples, source control, logs or screenshots.
 
 Batch shape:
 
@@ -58,7 +58,7 @@ Only normalized non-PII fields are allowed.
 - `apps/gcp`
   - Eventarc/Cloud Run oriented collector
 - `apps/azure`
-  - Event Grid/Azure Functions oriented collector
+  - Event Grid / Node HTTP container collector; the current generated customer path is Container Apps, not the historical Functions starter
 - `apps/openai-sync`
   - Usage/Costs API sync worker
   - Includes an HTTP server for demo and integration validation
@@ -66,16 +66,20 @@ Only normalized non-PII fields are allowed.
 ## Local testing
 
 ```bash
-cd /Users/saurabhkumar/Documents/project/cloudsight-collectors
+npm ci
 npm test
 ```
 
-## Production env vars
+## Installation configuration
 
-- `CLOUDSIGHT_BASE_URL`
-- `CLOUDSIGHT_API_KEY`
-- `COLLECTOR_NAME`
-- `COLLECTOR_ENVIRONMENT`
+For a dedicated installation, use the server-generated target configuration, including:
+
+- `CLOUDSIGHT_BASE_URL` (the environment-specific authorized CloudSight API endpoint)
+- `CLOUDSIGHT_COLLECTOR_ID` and `CLOUDSIGHT_COLLECTOR_KEY` (dedicated installation identity and secret reference; never put values in this repository)
+- `COLLECTOR_NAME` and `COLLECTOR_ENVIRONMENT`
+- `COLLECTOR_REGIONS` where supported, and the exact authorized provider/account/region binding
+
+`CLOUDSIGHT_API_KEY` is a legacy/direct/manual fallback only; it does not establish trusted automatic collector health or replace the generated signed installation credentials.
 
 Provider-specific helpers:
 
@@ -92,16 +96,22 @@ Provider-specific helpers:
   - `OPENAI_API_KEY`
   - `OPENAI_USAGE_URL` optional override
 
-## Deploy templates
+## Installation artifacts and reference templates
 
-- AWS: `deploy/aws/template.yaml`
-- GCP: `deploy/gcp/cloudrun-service.yaml`
-- Azure: `deploy/azure/functionapp.bicep`
-- OpenAI: `deploy/openai/Dockerfile`
+For customer installations, open **CloudSight → Connections → Collectors**, select the real target, and generate and review the current installation artifact. Preview and configuration checks do not write usage or prove that a deployed collector is reporting. Verify the approved provider permissions, event routing/cadence and actual authenticated batch receipt separately. Billing-only connections do not require a collector. Deploying provider infrastructure may incur cloud charges.
 
-## Render demo deployment
+- AWS: `deploy/aws/template.yaml` is a source/reference template; use the matching generated artifact/runtime and validate paired compatibility before upgrade.
+- GCP: `deploy/gcp/cloudrun-service.yaml` is a **historical reference only** (retired host, mutable image and workspace-key settings). Do not deploy it as a modern signed customer collector. Use the current generated Cloud Run installation instructions and explicitly verified customer registry image digest.
+- Azure: `deploy/azure/functionapp.bicep` is a **historical Functions reference only**, not the current generated Node HTTP Container Apps installation. Do not deploy it as a modern signed target or blindly migrate existing Functions deployments.
+- OpenAI: `deploy/openai/Dockerfile` is a reference worker image recipe; review and approve exact environment and credentials before any live use.
 
-Each provider collector can be deployed as its own Render Docker web service using:
+The Oracle deployment builds its own local services; this is not proof of a published customer registry image, customer-side cloud deployment or provider connectivity. A customer image digest must be verified from the approved registry, not invented from a mutable `latest` reference.
+
+## Historical Render demo notes (not current production instructions)
+
+The following paths describe the old optional demonstration setup, not the active production service or a supported customer deployment. Do not reuse the retired endpoint or interpret a demo process as a live provider integration.
+
+The historical Docker paths were:
 
 - repo root: `/`
 - docker context: `.`
@@ -111,7 +121,7 @@ Each provider collector can be deployed as its own Render Docker web service usi
   - Azure: `./apps/azure/Dockerfile`
   - OpenAI: `./apps/openai-sync/Dockerfile`
 
-Required env vars for the Render demos:
+The historical demo variables used the following dedicated installation configuration:
 
 - `CLOUDSIGHT_BASE_URL`
 - `CLOUDSIGHT_COLLECTOR_ID`
