@@ -57,6 +57,7 @@ test("bundled AWS install entrypoint preserves three closed intervals on retry a
   t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(String(url), "https://fixture.example.invalid/api/collector/events");
     assert.equal(options.method, "POST");
+    assert.equal(options.redirect, "manual");
     const batch = JSON.parse(options.body);
     submitted.push(batch);
     if (status === 200) {
@@ -88,11 +89,11 @@ test("bundled AWS install entrypoint preserves three closed intervals on retry a
   }
   await assert.rejects(handler({ metricType: "lambda-summary", discoveryInventory: inventory }), /requires scheduledAt/);
   assert.equal(queries.length, 6);
-  for (const failureStatus of [503, 403]) {
+  for (const failureStatus of [503, 403, 307]) {
     status = failureStatus;
     await assert.rejects(handler(events[0]), /scheduled batch delivery failed: (RATE_LIMITED|ERROR)/);
     assert.equal(submitted.at(-1).batchReference, submitted[0].batchReference);
   }
-  assert.equal(submitted.length, 8); // no receiptless direct-use fallback
+  assert.equal(submitted.length, 9); // no receiptless direct-use fallback or redirected delivery
   assert.equal(accepted.size, 3);
 });
