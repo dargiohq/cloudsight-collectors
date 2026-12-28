@@ -1,0 +1,248 @@
+{
+  "fixtureOnly": true,
+  "protocol": "cloud-summary-v1-test-prototype",
+  "vectors": [
+    {
+      "manifest": {
+        "provider": "AZURE",
+        "account": "00000000-0000-0000-0000-000000000001",
+        "region": "eastus",
+        "environment": "Test",
+        "streamId": "fixture-azure-stream",
+        "partitionId": "opaque-azure-partition-a",
+        "metricFamily": "functions-summary",
+        "aggregation": "SUM_DELTA",
+        "cadenceSeconds": 3600,
+        "version": 1,
+        "kind": "CLOSED_WINDOW_DELTA",
+        "mode": "AUTOMATIC",
+        "complete": true,
+        "fromUtc": "2026-12-28T00:00:00Z",
+        "toUtcExclusive": "2026-12-28T01:00:00Z"
+      },
+      "events": [
+        {
+          "service": "AZURE",
+          "inputEndpoint": "functions-execution",
+          "outputEndpoint": "bandwidth-egress-gb",
+          "inputUnits": 100,
+          "outputUnits": 5,
+          "timestamp": "2026-12-28T00:00:00Z",
+          "sourceType": "AZURE_MONITOR",
+          "sourceReference": "opaque-azure-partition-a",
+          "regionCode": "eastus",
+          "deploymentEnvironment": "Test",
+          "tags": {
+            "environment": "Test",
+            "region": "eastus",
+            "serviceFamily": "Functions",
+            "subscription": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        {
+          "service": "AZURE",
+          "inputEndpoint": "functions-execution",
+          "outputEndpoint": "bandwidth-egress-gb",
+          "inputUnits": 25,
+          "outputUnits": 1,
+          "timestamp": "2026-12-28T00:00:00Z",
+          "sourceType": "AZURE_MONITOR",
+          "sourceReference": "opaque-azure-partition-a",
+          "regionCode": "eastus",
+          "deploymentEnvironment": "Test",
+          "tags": {
+            "environment": "Test",
+            "region": "eastus",
+            "serviceFamily": "Functions",
+            "subscription": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      ],
+      "context": {
+        "dedicated": true,
+        "eligibleAutomatic": true,
+        "nowUtc": "2026-12-28T01:15:00Z",
+        "target": {
+          "provider": "AZURE",
+          "account": "00000000-0000-0000-0000-000000000001",
+          "region": "eastus",
+          "environment": "Test",
+          "streamId": "fixture-azure-stream",
+          "partitionId": "opaque-azure-partition-a",
+          "metricFamily": "functions-summary",
+          "aggregation": "SUM_DELTA",
+          "cadenceSeconds": 3600
+        }
+      },
+      "expected": {
+        "logicalId": "cloud-summary-v1:d45fc7fb3be05a46bcd6b2cdb11ac09030ce59a6a3345eea0b8cb25f280442d0",
+        "contentDigest": "ca5ef1eb09adbbd42c3f93c5b5ddc4d29c622de4c5a9658f3b09f38f34900979",
+        "eventCount": 2
+      },
+      "revisedEvents": [
+        {
+          "service": "AZURE",
+          "inputEndpoint": "functions-execution",
+          "outputEndpoint": "bandwidth-egress-gb",
+          "inputUnits": 101,
+          "outputUnits": 5,
+          "timestamp": "2026-12-28T00:00:00Z",
+          "sourceType": "AZURE_MONITOR",
+          "sourceReference": "opaque-azure-partition-a",
+          "regionCode": "eastus",
+          "deploymentEnvironment": "Test",
+          "tags": {
+            "environment": "Test",
+            "region": "eastus",
+            "serviceFamily": "Functions",
+            "subscription": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        {
+          "service": "AZURE",
+          "inputEndpoint": "functions-execution",
+          "outputEndpoint": "bandwidth-egress-gb",
+          "inputUnits": 25,
+          "outputUnits": 1,
+          "timestamp": "2026-12-28T00:00:00Z",
+          "sourceType": "AZURE_MONITOR",
+          "sourceReference": "opaque-azure-partition-a",
+          "regionCode": "eastus",
+          "deploymentEnvironment": "Test",
+          "tags": {
+            "environment": "Test",
+            "region": "eastus",
+            "serviceFamily": "Functions",
+            "subscription": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      ],
+      "revisedExpected": {
+        "logicalId": "cloud-summary-v1:d45fc7fb3be05a46bcd6b2cdb11ac09030ce59a6a3345eea0b8cb25f280442d0",
+        "contentDigest": "1e859f5996a9c89f4e8ca493bcf013b1b2ca46f2d1b37d625e8e991e7b3b7f81",
+        "eventCount": 2
+      }
+    },
+    {
+      "manifest": {
+        "provider": "GCP",
+        "account": "fixture-gcp-project",
+        "region": "us-central1",
+        "environment": "Test",
+        "streamId": "fixture-gcp-stream",
+        "partitionId": "opaque-gcp-partition-a",
+        "metricFamily": "cloud-run-summary",
+        "aggregation": "SUM_DELTA",
+        "cadenceSeconds": 3600,
+        "version": 1,
+        "kind": "CLOSED_WINDOW_DELTA",
+        "mode": "AUTOMATIC",
+        "complete": true,
+        "fromUtc": "2026-12-28T00:00:00Z",
+        "toUtcExclusive": "2026-12-28T01:00:00Z"
+      },
+      "events": [
+        {
+          "service": "GCP",
+          "inputEndpoint": "cloud-run-request",
+          "outputEndpoint": "cloud-run-vcpu-second",
+          "inputUnits": 100,
+          "outputUnits": 5,
+          "timestamp": "2026-12-28T00:00:00Z",
+          "sourceType": "METRIC_PULL",
+          "sourceReference": "opaque-gcp-partition-a",
+          "regionCode": "us-central1",
+          "deploymentEnvironment": "Test",
+          "tags": {
+            "environment": "Test",
+            "region": "us-central1",
+            "serviceFamily": "Cloud Run",
+            "project": "fixture-gcp-project"
+          }
+        },
+        {
+          "service": "GCP",
+          "inputEndpoint": "cloud-run-request",
+          "outputEndpoint": "cloud-run-vcpu-second",
+          "inputUnits": 25,
+          "outputUnits": 1,
+          "timestamp": "2026-12-28T00:00:00Z",
+          "sourceType": "METRIC_PULL",
+          "sourceReference": "opaque-gcp-partition-a",
+          "regionCode": "us-central1",
+          "deploymentEnvironment": "Test",
+          "tags": {
+            "environment": "Test",
+            "region": "us-central1",
+            "serviceFamily": "Cloud Run",
+            "project": "fixture-gcp-project"
+          }
+        }
+      ],
+      "context": {
+        "dedicated": true,
+        "eligibleAutomatic": true,
+        "nowUtc": "2026-12-28T01:15:00Z",
+        "target": {
+          "provider": "GCP",
+          "account": "fixture-gcp-project",
+          "region": "us-central1",
+          "environment": "Test",
+          "streamId": "fixture-gcp-stream",
+          "partitionId": "opaque-gcp-partition-a",
+          "metricFamily": "cloud-run-summary",
+          "aggregation": "SUM_DELTA",
+          "cadenceSeconds": 3600
+        }
+      },
+      "expected": {
+        "logicalId": "cloud-summary-v1:9b0a6bf5f035faa6cefc9a094209f1295ad84aec5361fa3ae91ff5a492dd0a12",
+        "contentDigest": "259776f7d5234f3c1bc30ab2e7214ebf2af553d414fef46e2f732965c4b2ad67",
+        "eventCount": 2
+      },
+      "revisedEvents": [
+        {
+          "service": "GCP",
+          "inputEndpoint": "cloud-run-request",
+          "outputEndpoint": "cloud-run-vcpu-second",
+          "inputUnits": 101,
+          "outputUnits": 5,
+          "timestamp": "2026-12-28T00:00:00Z",
+          "sourceType": "METRIC_PULL",
+          "sourceReference": "opaque-gcp-partition-a",
+          "regionCode": "us-central1",
+          "deploymentEnvironment": "Test",
+          "tags": {
+            "environment": "Test",
+            "region": "us-central1",
+            "serviceFamily": "Cloud Run",
+            "project": "fixture-gcp-project"
+          }
+        },
+        {
+          "service": "GCP",
+          "inputEndpoint": "cloud-run-request",
+          "outputEndpoint": "cloud-run-vcpu-second",
+          "inputUnits": 25,
+          "outputUnits": 1,
+          "timestamp": "2026-12-28T00:00:00Z",
+          "sourceType": "METRIC_PULL",
+          "sourceReference": "opaque-gcp-partition-a",
+          "regionCode": "us-central1",
+          "deploymentEnvironment": "Test",
+          "tags": {
+            "environment": "Test",
+            "region": "us-central1",
+            "serviceFamily": "Cloud Run",
+            "project": "fixture-gcp-project"
+          }
+        }
+      ],
+      "revisedExpected": {
+        "logicalId": "cloud-summary-v1:9b0a6bf5f035faa6cefc9a094209f1295ad84aec5361fa3ae91ff5a492dd0a12",
+        "contentDigest": "d0951bd8ed8e6e81cd7f002481bdf3baa61bf0f28f76127d8abde77e0fd07dff",
+        "eventCount": 2
+      }
+    }
+  ]
+}
