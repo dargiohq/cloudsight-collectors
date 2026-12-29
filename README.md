@@ -123,6 +123,8 @@ Optional fallback env var:
 
 - `CLOUDSIGHT_API_KEY`
 
+Set the base URL directly to the approved final CloudSight API endpoint (public HTTPS, or the explicitly configured private/local transport). Collector requests do not follow HTTP redirects; a redirect is a configuration error and does not cause a signed retry or direct-usage relay. Existing explicitly configured internal/public candidate URLs remain available for ordinary retryable delivery failures.
+
 ### Embedded AWS installation runtime
 
 Customer CloudFormation downloads include a bundled Node.js 22 runtime, so they do not need a source checkout or SAM packaging. AWS SDK v3 clients are provided by the Lambda runtime. After changing the AWS handler or shared collector code, run `npm ci` and `npm run build:aws-runtime` with the backend repository checked out beside this repository. Commit the generated backend `src/main/resources/collectors/aws-handler.cjs` with the corresponding source change. The optional output path is `npm run build:aws-runtime -- /absolute/path/aws-handler.cjs`.
