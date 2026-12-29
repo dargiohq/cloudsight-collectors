@@ -73,27 +73,14 @@ function publicFallbackBaseUrl(baseUrl) {
   return String(baseUrl || "");
 }
 
-function derivedInternalBaseUrls(baseUrl) {
+function configuredInternalUrls() {
   const enabled = String(process.env.CLOUDSIGHT_USE_INTERNAL_BASE_URLS || "").trim().toLowerCase() === "true";
   if (!enabled) {
     return [];
   }
 
-  const candidates = [];
   const configured = String(process.env.CLOUDSIGHT_INTERNAL_BASE_URL || "").trim();
-  if (configured) {
-    candidates.push(configured);
-  }
-
-  const normalized = String(baseUrl || "").trim().replace(/\/$/, "");
-  if (/^https:\/\/dargio-cloudsight-backend\.onrender\.com$/i.test(normalized)) {
-    candidates.push(
-      "http://dargio-cloudsight-backend-discovery:10000",
-      "http://dargio-cloudsight-backend:10000",
-      "http://dargio-cloudsight-backend:8080"
-    );
-  }
-  return [...new Set(candidates.filter(Boolean))];
+  return configured ? [configured] : [];
 }
 
 async function performCollectorPost({
@@ -237,7 +224,7 @@ async function performCollectorPost({
 async function discoverCandidateBaseUrls(baseUrl) {
   const configuredBaseUrl = String(baseUrl || "").replace(/\/$/, "");
   const publicBaseUrl = publicFallbackBaseUrl(baseUrl).replace(/\/$/, "");
-  const configuredInternalBaseUrls = derivedInternalBaseUrls(baseUrl).map((value) => value.replace(/\/$/, ""));
+  const configuredInternalBaseUrls = configuredInternalUrls().map((value) => value.replace(/\/$/, ""));
   const candidates = [];
 
   candidates.push(...configuredInternalBaseUrls);

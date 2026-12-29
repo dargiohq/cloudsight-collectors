@@ -11,7 +11,7 @@ spec:
             - name: PORT
               value: "9094"
             - name: CLOUDSIGHT_BASE_URL
-              value: "https://dargio-cloudsight-backend.onrender.com"
+              value: "https://api.cloudsight.dargio.in"
             - name: CLOUDSIGHT_API_KEY
               valueFrom:
                 secretKeyRef:
