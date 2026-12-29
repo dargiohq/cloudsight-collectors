@@ -1,3 +1,8 @@
+# HISTORICAL REFERENCE ONLY — not a current supported customer installation.
+# Contains mutable image and workspace-key settings. Do not deploy
+# for a modern signed collector. Generate a private CloudSight installation
+# artifact, verify approved image digest and event routing, and review permissions.
+# No published customer image or live provider connection is implied.
 apiVersion: serving.knative.dev/v1
 kind: Service
 metadata:
