@@ -9,11 +9,20 @@ cleanup() {
 }
 trap cleanup EXIT
 git archive HEAD | tar -x -C "$stage"
+case "$(uname -m)" in
+  x86_64|amd64) expected_arch=amd64 ;;
+  aarch64|arm64) expected_arch=arm64 ;;
+  *) echo "Unsupported runner architecture" >&2; exit 1 ;;
+esac
 for app in apps/aws apps/azure apps/gcp apps/openai-sync deploy/openai; do
   image="collector-check-${app##*/}:fixture"
   docker build -q -f "$stage/$app/Dockerfile" -t "$image" "$stage"
+  test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = "linux/$expected_arch"
   runtime=(--network none --cap-drop ALL --security-opt no-new-privileges --read-only)
   docker run --rm "${runtime[@]}" "$image" sh -ec '
+    # Check the isolated fixture namespace before starting the application.
+    test -d /sys/class/net/lo
+    test "$(ls -1 /sys/class/net)" = lo
     test "$(id -u)" -ne 0
     test "$(id -un)" = node
     test -r /app/shared/cloudsight-client.js
@@ -39,5 +48,5 @@ for app in apps/aws apps/azure apps/gcp apps/openai-sync deploy/openai; do
     docker rm -fv "$cid" >/dev/null
     cid=
   fi
-  echo "PASS $app"
+  echo "PASS $app linux/$expected_arch"
 done
