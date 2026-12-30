@@ -3,7 +3,8 @@ WORKDIR /app
 
 COPY package*.json ./
 RUN npm ci --omit=dev
-COPY . .
+COPY shared/*.js ./shared/
+COPY apps/aws/*.js ./apps/aws/
 
 USER node
 
