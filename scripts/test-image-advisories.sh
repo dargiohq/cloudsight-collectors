@@ -31,7 +31,7 @@ printf 'Advisory DB updated %s; next update %s; schema 2\n' "$(date -u -d "@$upd
 jq -ec '[.packages|to_entries[]|select(.key|startswith("node_modules/"))|select(.value.dev!=true)|{Name:(.value.name//(.key|split("node_modules/")|last)),Version:.value.version}]|unique' package-lock.json > "$scratch/expected.json" 2>"$scratch/quiet.log" || fail
 jq -e 'length>0 and all(.[]; (.Name|type=="string") and (.Version|type=="string"))' "$scratch/expected.json" >/dev/null 2>"$scratch/quiet.log" || fail
 expected_count=$(jq -er length "$scratch/expected.json") || fail
-high=0; critical=0; completed=0
+high=0; critical=0; os_high=0; os_critical=0; library_high=0; library_critical=0; completed=0
 for component in aws azure gcp openai-sync openai; do
   image="collector-check-${component}:fixture"
   id=$(docker image inspect --format '{{.Id}}' "$image" 2>"$scratch/quiet.log") || fail
@@ -45,7 +45,14 @@ for component in aws azure gcp openai-sync openai; do
   fi
   h=$(jq -er '[.Results[]|(.Vulnerabilities//[])[]|select(.Severity=="HIGH")]|length' "$report" 2>"$scratch/quiet.log") || fail
   c=$(jq -er '[.Results[]|(.Vulnerabilities//[])[]|select(.Severity=="CRITICAL")]|length' "$report" 2>"$scratch/quiet.log") || fail
+  oh=$(jq -er '[.Results[]|select(.Class=="os-pkgs")|(.Vulnerabilities//[])[]|select(.Severity=="HIGH")]|length' "$report" 2>"$scratch/quiet.log") || fail
+  oc=$(jq -er '[.Results[]|select(.Class=="os-pkgs")|(.Vulnerabilities//[])[]|select(.Severity=="CRITICAL")]|length' "$report" 2>"$scratch/quiet.log") || fail
+  lh=$(jq -er '[.Results[]|select(.Class=="lang-pkgs")|(.Vulnerabilities//[])[]|select(.Severity=="HIGH")]|length' "$report" 2>"$scratch/quiet.log") || fail
+  lc=$(jq -er '[.Results[]|select(.Class=="lang-pkgs")|(.Vulnerabilities//[])[]|select(.Severity=="CRITICAL")]|length' "$report" 2>"$scratch/quiet.log") || fail
+  (( oh+lh == h && oc+lc == c )) || fail
+  os_high=$((os_high+oh)); os_critical=$((os_critical+oc)); library_high=$((library_high+lh)); library_critical=$((library_critical+lc))
   high=$((high+h)); critical=$((critical+c)); completed=$((completed+1)); rm -f -- "$report"
 done
 printf 'Scanned %d fixture images; HIGH rows=%d CRITICAL rows=%d\n' "$completed" "$high" "$critical"
+printf 'OS package rows: HIGH=%d CRITICAL=%d; language package rows: HIGH=%d CRITICAL=%d\n' "$os_high" "$os_critical" "$library_high" "$library_critical"
 (( completed == 5 && high == 0 && critical == 0 ))
