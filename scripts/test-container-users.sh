@@ -33,6 +33,9 @@ for app in apps/aws apps/azure apps/gcp apps/openai-sync deploy/openai; do
     test ! -d /usr/local/lib/node_modules/npm
     test ! -d /usr/local/lib/node_modules/corepack
     test ! -d /opt/yarn-v1.22.22
+    # Capture the exact installed OS package database checksum, never raw package records.
+    test -s /lib/apk/db/installed
+    sha256sum /lib/apk/db/installed
     test -s /etc/ssl/certs/ca-certificates.crt
     node -e "if (require(\"node:tls\").rootCertificates.length === 0) process.exit(1)"
     test "$(id -u)" -ne 0
