@@ -1,0 +1,19 @@
+name: Collector runtime validation
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  images:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash scripts/test-container-users.sh
+      - name: Review packaged dependencies (count only)
+        run: bash scripts/test-image-advisories.sh
