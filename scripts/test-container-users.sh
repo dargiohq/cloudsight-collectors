@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Build only tracked files. No cloud settings, secrets or external runtime network.
+set -euo pipefail
+stage=$(mktemp -d)
+cid=
+cleanup() {
+  if [[ -n "$cid" ]]; then docker rm -fv "$cid" >/dev/null; fi
+  rm -rf -- "$stage"
+}
+trap cleanup EXIT
+git archive HEAD | tar -x -C "$stage"
+for app in apps/aws apps/azure apps/gcp apps/openai-sync deploy/openai; do
+  image="collector-check-${app##*/}:fixture"
+  docker build -q -f "$stage/$app/Dockerfile" -t "$image" "$stage"
+  runtime=(--network none --cap-drop ALL --security-opt no-new-privileges --read-only)
+  docker run --rm "${runtime[@]}" "$image" sh -ec '
+    test "$(id -u)" -ne 0
+    test "$(id -un)" = node
+    test -r /app/shared/cloudsight-client.js
+    test ! -w /app
+    test "$(stat -c %u /app/shared/cloudsight-client.js)" = 0
+  '
+  if [[ "$app" == deploy/openai ]]; then
+    rc=0
+    docker run --rm "${runtime[@]}" "$image" >"$stage/result" 2>&1 || rc=$?
+    test "$rc" = 1
+    grep -q 'OpenAI usage sync failed before ingestion could be confirmed' "$stage/result"
+  else
+    cid=$(docker run -d "${runtime[@]}" -e PORT=9099 "$image")
+    docker exec "$cid" node --input-type=module -e '
+      for(let n=0;n<40;n++){
+        try{
+          const r=await fetch("http://127.0.0.1:9099/health")
+          if(r.ok && (await r.json()).status==="ok") process.exit(0)
+        }catch{}
+        await new Promise(done=>setTimeout(done,250))
+      }
+      process.exit(1)'
+    docker rm -fv "$cid" >/dev/null
+    cid=
+  fi
+  echo "PASS $app"
+done
