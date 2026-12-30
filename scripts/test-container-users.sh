@@ -23,6 +23,18 @@ for app in apps/aws apps/azure apps/gcp apps/openai-sync deploy/openai; do
     # Check the isolated fixture namespace before starting the application.
     test -d /sys/class/net/lo
     test "$(ls -1 /sys/class/net)" = lo
+    test "$(node --version)" = v22.24.0
+    for tool in npm npx yarn yarnpkg corepack; do
+      if command -v "$tool" >/dev/null 2>&1; then
+        echo "Unexpected package manager in runtime image" >&2
+        exit 1
+      fi
+    done
+    test ! -d /usr/local/lib/node_modules/npm
+    test ! -d /usr/local/lib/node_modules/corepack
+    test ! -d /opt/yarn-v1.22.22
+    test -s /etc/ssl/certs/ca-certificates.crt
+    node -e "if (require(\"node:tls\").rootCertificates.length === 0) process.exit(1)"
     test "$(id -u)" -ne 0
     test "$(id -un)" = node
     test -r /app/shared/cloudsight-client.js
