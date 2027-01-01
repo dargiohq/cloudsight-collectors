@@ -67,8 +67,15 @@ export function createAwsHandler({
   // An async Lambda return value does not indicate a failed invocation. Once
   // transport retries are exhausted, throw so the platform can retry the same
   // stable scheduled batch. Do not log returned payloads or credentials.
-  if (scheduledBilling && payload.status !== "SUCCESS" && payload.status !== "DRY_RUN") {
-    const status = payload.status === "RATE_LIMITED" ? "RATE_LIMITED" : "ERROR";
+  const receipt = payload?.response;
+  // Previously ingested events can make stored smaller than received, even zero.
+  if (scheduledBilling && payload?.status !== "DRY_RUN" && (
+    payload?.status !== "SUCCESS" || receipt?.status !== "SUCCESS" ||
+    receipt.provider !== "AWS" || receipt.batchReference !== batch.batchReference ||
+    receipt.received !== batch.events.length || !Number.isSafeInteger(receipt.stored) ||
+    receipt.stored < 0 || receipt.stored > receipt.received
+  )) {
+    const status = payload?.status === "RATE_LIMITED" ? "RATE_LIMITED" : "ERROR";
     throw new Error("CloudSight scheduled batch delivery failed: " + status);
   }
   return {

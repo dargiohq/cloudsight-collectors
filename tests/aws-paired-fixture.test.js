@@ -28,7 +28,7 @@ test('paired Lambda scheduled batch is decimal-accurate and stable across retry 
         return {MetricDataResults:Object.entries({i0:[3],d0:[500,500],i1:[1],d1:[100]}).map(([Id,Values])=>({Id,Values}))};
       }
     })}),
-    post:async({batch})=>{batches.push(batch);return {status:'SUCCESS'}}
+    post:async({batch})=>{batches.push(batch);return {status:'SUCCESS',response:{status:'SUCCESS',provider:'AWS',batchReference:batch.batchReference,received:batch.events.length,stored:batches.length===1?batch.events.length:0}}}
   });
   let now=Date.parse('2026-12-23T12:12:00Z');
   t.mock.method(Date,'now',()=>now);

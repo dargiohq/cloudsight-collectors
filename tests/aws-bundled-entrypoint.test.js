@@ -64,6 +64,8 @@ test("bundled AWS install entrypoint preserves three closed intervals on retry a
       const prior = accepted.get(batch.batchReference);
       if (prior) assert.deepEqual(batch, prior);
       else accepted.set(batch.batchReference, batch);
+      return Response.json({status:"SUCCESS",provider:"AWS",batchReference:batch.batchReference,
+        received:batch.events.length,stored:prior ? 0 : batch.events.length});
     }
     return new Response("{}", { status });
   });
